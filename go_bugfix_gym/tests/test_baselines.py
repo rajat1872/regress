@@ -16,7 +16,7 @@ from go_bugfix_gym.baselines.run_baselines import (build_report, difficulty_buck
                                                    render_markdown, run)
 from go_bugfix_gym.harness.policies import NoOpPolicy, ReplayKnownFixPolicy
 from go_bugfix_gym.harness.run_episode import find_task
-from go_bugfix_gym.harness.trajectory import run_episode
+from go_bugfix_gym.harness.trajectory import read_trajectory, run_episode
 
 
 def test_difficulty_buckets_at_the_edges():
@@ -183,3 +183,14 @@ def test_an_api_error_stops_the_pass_and_the_next_pass_retries_it(tmp_path):
     # The failed rollout was redone and its newer row replaces the MODEL_ERROR one.
     assert [(row["task_id"], row["outcome"]) for row in read_rows(out_path)] == [
         ("lru_cache", "FAIL"), ("merge_intervals", "FAIL")]
+
+
+def test_each_rollout_keeps_its_trajectory_gzipped_next_to_the_rollouts(tmp_path):
+    out_path = tmp_path / "rollouts.jsonl"
+    [row] = run(["replay_known_fix"], [find_task("lru_cache")], 1, out_path)
+    saved = tmp_path / row["trajectory"]
+    assert saved.name == "lru_cache__sample0.jsonl.gz" and saved.exists()
+    records = read_trajectory(saved)
+    assert records[0]["type"] == "episode_start" and records[-1]["outcome"] == "PASS"
+    # The raw reply is kept so a parse error can be read back exactly as the model wrote it.
+    assert all(record["model_output"] for record in records if record["type"] == "step")

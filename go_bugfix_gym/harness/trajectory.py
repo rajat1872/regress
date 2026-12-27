@@ -11,6 +11,7 @@ what the agent actually did.
 
 from __future__ import annotations
 
+import gzip
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,7 +49,7 @@ def run_episode(task_dir: Path, policy, output_dir: Path, max_steps: int = DEFAU
             while True:
                 model_output = policy.act(observation)
                 result = env.step(model_output)
-                write_line({"type": "step", "step": result.info["step"],
+                write_line({"type": "step", "step": result.info["step"], "model_output": model_output,
                             "thought": result.info["thought"], "tool": result.info["tool"],
                             "arguments": result.info["arguments"], "observation": result.observation,
                             "reward": result.reward, "terminated": result.terminated,
@@ -67,4 +68,6 @@ def run_episode(task_dir: Path, policy, output_dir: Path, max_steps: int = DEFAU
 
 
 def read_trajectory(trajectory_path: Path) -> list[dict]:
-    return [json.loads(line) for line in trajectory_path.read_text().splitlines()]
+    opener = gzip.open if trajectory_path.suffix == ".gz" else open
+    with opener(trajectory_path, "rt") as trajectory_file:
+        return [json.loads(line) for line in trajectory_file]

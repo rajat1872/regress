@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 trajectories/
+!go_bugfix_gym/baselines/results/trajectories/
 .openrouter-pkce
 .env
 .claude/

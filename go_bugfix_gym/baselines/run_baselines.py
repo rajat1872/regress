@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import gzip
 import json
 import os
 import random
@@ -107,8 +108,11 @@ def run(policy_specs: list[str], task_dirs: list[Path], samples: int, out_path: 
                     episode_dir = Path(trajectory_root) / spec.replace(":", "_").replace("/", "_") / str(sample_index)
                     try:
                         summary = run_episode(task_dir, policy, episode_dir, max_steps)
+                        saved = save_trajectory(summary.trajectory_path, out_path.parent / "trajectories",
+                                                spec, task_id, sample_index)
                         row = {"outcome": summary.outcome, "reward": summary.reward,
-                               "steps": summary.steps, "truncated": summary.truncated}
+                               "steps": summary.steps, "truncated": summary.truncated,
+                               "trajectory": str(saved.relative_to(out_path.parent))}
                     except ModelCallError as error:
                         # The API broke, not the model's answer: drop it like an infra error.
                         row = {"outcome": "MODEL_ERROR", "reward": None, "steps": None,
@@ -123,6 +127,16 @@ def run(policy_specs: list[str], task_dirs: list[Path], samples: int, out_path: 
                         # A down provider fails every call; stop so one pass costs one request, not one per rollout.
                         return new_rows
     return new_rows
+
+
+def save_trajectory(trajectory_path: Path, trajectories_dir: Path, spec: str, task_id: str, sample_index: int) -> Path:
+    """Keep the episode's trajectory gzipped next to rollouts.jsonl (about 10x smaller than the JSONL)."""
+    policy_slug = spec.replace(":", "_").replace("/", "_")
+    saved = trajectories_dir / policy_slug / f"{task_id}__sample{sample_index}.jsonl.gz"
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(saved, "wb") as gz_file:
+        gz_file.write(trajectory_path.read_bytes())
+    return saved
 
 
 def read_rows(path: Path) -> list[dict]:
