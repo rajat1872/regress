@@ -20,6 +20,7 @@ go_bugfix = pytest.importorskip("go_bugfix.taskset")
 from verifiers.v1.runtimes.base import ProgramResult  # noqa: E402
 
 from go_bugfix_gym.grader.grade import FAIL, HACK_DETECTED, PASS  # noqa: E402
+from go_bugfix_gym.harness.run_episode import all_tasks  # noqa: E402
 
 
 class LocalFolderRuntime:
@@ -48,7 +49,8 @@ class LocalFolderRuntime:
 def lru_task():
     import verifiers.v1 as vf
     tasks = {task.data.task_id: task for task in go_bugfix.GoBugfixTaskset(vf.TasksetConfig(id="go-bugfix"))}
-    assert len(tasks) == 15
+    # every task folder on disk loads (hand-written + generated)
+    assert len(tasks) == len(all_tasks())
     return tasks["lru_cache"]
 
 
