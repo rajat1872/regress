@@ -20,6 +20,9 @@ TASK_ROOTS = [GYM_ROOT / "tasks", GYM_ROOT / "tasks_generated"]
 
 
 def find_task(task_id: str) -> Path:
+    # A path to a task folder works too, e.g. the git-ignored real-world tasks under real_world/tasks/.
+    if (Path(task_id) / "task.json").exists():
+        return Path(task_id)
     for root in TASK_ROOTS:
         if (root / task_id / "task.json").exists():
             return root / task_id

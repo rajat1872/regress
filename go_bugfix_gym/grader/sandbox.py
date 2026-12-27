@@ -35,9 +35,10 @@ DOCKER_FAILED_TO_RUN = {125: "docker could not create the container",
                         127: "command not found in the image"}
 
 
-def run_go_tests_in_container(module_dir: Path, cache_dir: Path, timeout_seconds: int):
+def run_go_tests_in_container(module_dir: Path, cache_dir: Path, timeout_seconds: int,
+                              packages: list[str] = ("./...",)):
     # Imported here because grade.py imports this module lazily; keeps one GoTestRun type.
-    from .grade import GoTestRun, parse_go_test_json, tail
+    from .grade import GoTestRun, module_download_mode, parse_go_test_json, tail
 
     docker_binary = shutil.which("docker")
     if docker_binary is None:
@@ -62,9 +63,9 @@ def run_go_tests_in_container(module_dir: Path, cache_dir: Path, timeout_seconds
         "-v", f"{cache_dir.resolve()}:/cache",
         "-w", "/workspace",
         "-e", "HOME=/tmp", "-e", "GOCACHE=/cache", "-e", "GOPATH=/tmp/gopath",
-        "-e", "GOPROXY=off", "-e", "GOFLAGS=-mod=mod", "-e", "GOTOOLCHAIN=local",
+        "-e", "GOPROXY=off", "-e", f"GOFLAGS={module_download_mode(module_dir)}", "-e", "GOTOOLCHAIN=local",
         "-e", "CGO_ENABLED=0",
-        image, "go", "test", "-json", "-count=1", "./...",
+        image, "go", "test", "-json", "-count=1", *packages,
     ]
 
     try:
