@@ -1,0 +1,64 @@
+{
+  "task_id": "semver__drop_early_return_14__drop_early_return_45",
+  "instruction": "Bug report for the semantic version library:\n- NewVersion(\"1.2\"), NewVersion(\"1.2.3x\"), NewVersion(\"1.2.3.4\") and NewVersion(\"0.88.0+11_e4e5dcabb\") -> Improperly accepted value:  0.88.0+11_e4e5dcabb\n- unmarshal the JSON string \"\" into a Version -> UnmarshalJSON(\"\") = 0.0.0, error  is not in dotted-tri format; want 0.0.0 and no error\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "semver_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestBadInput",
+    "TestHiddenJSONEmptyStringLeavesZeroVersion"
+  ],
+  "pass_to_pass": [
+    "ExampleVersion_LessThan",
+    "TestBumpMajor",
+    "TestBumpMinor",
+    "TestBumpPatch",
+    "TestCompare",
+    "TestFlag",
+    "TestHiddenBumpMajorResetsTheRest",
+    "TestHiddenBumpMinorResetsPatch",
+    "TestHiddenBumpPatchClearsPreRelease",
+    "TestHiddenHyphenInsideMetadataIsNotAPreRelease",
+    "TestHiddenJSONNeedsQuotes",
+    "TestHiddenLessThanIsStrict",
+    "TestHiddenLongerPreReleaseWinsOnEqualPrefix",
+    "TestHiddenMajorDecidesFirst",
+    "TestHiddenMarshalJSONQuotesTheString",
+    "TestHiddenMetadataIsIgnoredWhenComparing",
+    "TestHiddenNumericIdentifierBelowAlphanumeric",
+    "TestHiddenNumericPreReleaseComparedAsNumbers",
+    "TestHiddenParsesEveryPart",
+    "TestHiddenPatchBreaksATie",
+    "TestHiddenRejectsEmptyPreReleaseIdentifier",
+    "TestHiddenRejectsNonNumericMinor",
+    "TestHiddenRejectsTwoPartVersion",
+    "TestHiddenReleaseOutranksItsPreRelease",
+    "TestHiddenSortPutsPreReleaseBeforeRelease",
+    "TestHiddenStringRoundTrip",
+    "TestJSON",
+    "TestMust",
+    "TestSort",
+    "TestString"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "semver",
+    "mutations": [
+      {
+        "operator": "drop_early_return",
+        "site_id": 14,
+        "line": 87,
+        "original": "if err != nil { return }",
+        "replacement": "(deleted)"
+      },
+      {
+        "operator": "drop_early_return",
+        "site_id": 45,
+        "line": 139,
+        "original": "if l == 0 || string(data) == `\"\"` { return }",
+        "replacement": "(deleted)"
+      }
+    ]
+  }
+}

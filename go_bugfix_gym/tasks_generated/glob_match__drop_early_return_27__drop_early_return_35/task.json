@@ -1,0 +1,58 @@
+{
+  "task_id": "glob_match__drop_early_return_27__drop_early_return_35",
+  "instruction": "Bug report for the wildcard matcher:\n- MatchNoCase(\"HELLO\", \"hello\") and MatchNoCase(\"hello\", \"help\") -> MatchNoCase(\"HELLO\", \"hello\") = false, want true\n- Match(\"\", \"\"), Match(\"\", \"?\") and Match(\"a\", \"\") -> Match(\"\", \"\") = false, want true\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "match_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenEmptyInputs",
+    "TestHiddenEscapedWildcardsAreLiteral",
+    "TestHiddenExactLiteral",
+    "TestHiddenMatchLimitReportsAStop",
+    "TestHiddenNoCaseFoldsAsciiLetters",
+    "TestHiddenQuestionMarkNeedsExactlyOneCharacter",
+    "TestHiddenQuestionMarkTakesAWholeRune",
+    "TestMatch",
+    "TestNoCase",
+    "TestWildcardMatch"
+  ],
+  "pass_to_pass": [
+    "TestAllowable",
+    "TestHiddenAllowableRange",
+    "TestHiddenEscapedSuffixAfterStar",
+    "TestHiddenIsPatternChecksEveryCharacter",
+    "TestHiddenLeadingStarWithSuffix",
+    "TestHiddenRepeatedStarsCollapse",
+    "TestHiddenStarBetweenLiterals",
+    "TestHiddenStarThenQuestionMark",
+    "TestHiddenTrailingStar",
+    "TestHiddenTwoStarsInOnePattern",
+    "TestIsPattern",
+    "TestLimit",
+    "TestLotsaStars",
+    "TestMaxDepth",
+    "TestRandomInput",
+    "TestSuffix"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "glob_match",
+    "mutations": [
+      {
+        "operator": "drop_early_return",
+        "site_id": 27,
+        "line": 85,
+        "original": "if r >= 'A' && r <= 'Z' { return }",
+        "replacement": "(deleted)"
+      },
+      {
+        "operator": "drop_early_return",
+        "site_id": 35,
+        "line": 171,
+        "original": "if len(str) == 0 { return }",
+        "replacement": "(deleted)"
+      }
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "task_id": "shell_words__swap_operands_33__swap_operands_42",
+  "instruction": "Bug report for the shell word splitter and quoter:\n- Join(\"a b'\") -> Join([\"a b'\"]) = \"'a b''\", want \"'a b'\\\\'\"\n- Join(\"'a b\") -> Join([\"'a b\"]) = \"''a b'\", want \"\\\\''a b'\"\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "both_test.go",
+    "quote_test.go",
+    "unquote_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenJoinQuotedWordEndingInQuote",
+    "TestHiddenJoinQuotedWordStartingWithQuote",
+    "TestHiddenJoinSingleQuoteInsideQuotedWord",
+    "TestSimpleJoin"
+  ],
+  "pass_to_pass": [
+    "TestErrorSplit",
+    "TestHiddenAdjacentQuotedPartsFormOneWord",
+    "TestHiddenBackslashEscapesASpace",
+    "TestHiddenDoubleQuotesKeepUnknownEscapes",
+    "TestHiddenDoubleQuotesUnescapeDollar",
+    "TestHiddenEscapedNewlineBetweenWords",
+    "TestHiddenJoinEmptyArgument",
+    "TestHiddenJoinEscapesShellCharacters",
+    "TestHiddenJoinPlainWords",
+    "TestHiddenJoinQuotesWhitespace",
+    "TestHiddenJoinTildeOnlyEscapedAtStart",
+    "TestHiddenSingleQuotesKeepBackslashes",
+    "TestHiddenSplitBlankInputGivesNoWords",
+    "TestHiddenSplitIgnoresOuterWhitespace",
+    "TestHiddenSplitOnTabsAndNewlines",
+    "TestHiddenTrailingBackslashInsideAWord",
+    "TestHiddenUnterminatedDoubleQuote",
+    "TestHiddenUnterminatedSingleQuote",
+    "TestJoinSplit",
+    "TestSimpleSplit"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "shell_words",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 33,
+        "line": 79,
+        "original": "len(word) > 0",
+        "replacement": "0 > len(word)"
+      },
+      {
+        "operator": "swap_operands",
+        "site_id": 42,
+        "line": 84,
+        "original": "i > 0",
+        "replacement": "0 > i"
+      }
+    ]
+  }
+}

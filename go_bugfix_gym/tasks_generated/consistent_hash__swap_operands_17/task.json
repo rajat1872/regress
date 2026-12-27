@@ -1,0 +1,62 @@
+{
+  "task_id": "consistent_hash__swap_operands_17",
+  "instruction": "Bug report for the consistent hash ring:\n- members abcdefg, hijklmn, opqrstu, Get on fixed keys, Remove(\"hijklmn\"), Get again -> 2. got \"hijklmn\", expected \"opqrstu\" after rm\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "consistent_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestGetMultipleRemove",
+    "TestGetMultipleRemoveQuick",
+    "TestHiddenRemovingAMemberMovesOnlyItsKeys",
+    "TestHiddenSetReplacesTheMembers",
+    "TestRemove",
+    "TestSet"
+  ],
+  "pass_to_pass": [
+    "TestAdd",
+    "TestAddCollision",
+    "TestDistributionCRC",
+    "TestDistributionFnv",
+    "TestGetEmpty",
+    "TestGetMultiple",
+    "TestGetMultipleQuick",
+    "TestGetN",
+    "TestGetNLess",
+    "TestGetNLessQuick",
+    "TestGetNMore",
+    "TestGetNMoreQuick",
+    "TestGetNQuick",
+    "TestGetSingle",
+    "TestGetTwo",
+    "TestGetTwoOnlyOneInCircle",
+    "TestGetTwoOnlyTwoQuick",
+    "TestGetTwoQuick",
+    "TestHiddenAddingAMemberOnlyTakesKeys",
+    "TestHiddenEmptyRingErrors",
+    "TestHiddenGetNStartsWithTheOwner",
+    "TestHiddenGetNStopsAtTheMemberCount",
+    "TestHiddenGetTwoGivesTwoDifferentMembers",
+    "TestHiddenGetTwoWithOneMember",
+    "TestHiddenHashesMatchTheStandardAlgorithms",
+    "TestHiddenMembersListsEveryMember",
+    "TestHiddenReplicaCountFollowsTheSetting",
+    "TestHiddenSearchFindsTheNextPointClockwise",
+    "TestHiddenSearchWrapsAroundTheRing",
+    "TestNew",
+    "TestRemoveNonExisting"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "consistent_hash",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 17,
+        "line": 101,
+        "original": "i < c.NumberOfReplicas",
+        "replacement": "c.NumberOfReplicas < i"
+      }
+    ]
+  }
+}

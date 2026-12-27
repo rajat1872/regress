@@ -1,0 +1,44 @@
+{
+  "task_id": "ring_queue__swap_operands_48",
+  "instruction": "Bug report for the ring-buffer queue:\n- Add 64 elements, Remove 48, then look at the buffer size -> Add 64, Remove 48: buffer size = 64, want 32\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "queue_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenShrinkingHalvesTheBuffer"
+  ],
+  "pass_to_pass": [
+    "TestHiddenFirstInFirstOut",
+    "TestHiddenGetAtLengthPanics",
+    "TestHiddenGetMinusLengthIsTheFirstElement",
+    "TestHiddenGetMinusOneIsTheLastElement",
+    "TestHiddenGrowingKeepsOrder",
+    "TestHiddenGrowingWhileWrappedKeepsOrder",
+    "TestHiddenLengthTracksAddsAndRemoves",
+    "TestHiddenPeekDoesNotRemove",
+    "TestHiddenRemoveDropsItsReference",
+    "TestHiddenShrinkingKeepsOrder",
+    "TestQueueGet",
+    "TestQueueGetNegative",
+    "TestQueueGetOutOfRangePanics",
+    "TestQueueLength",
+    "TestQueuePeekOutOfRangePanics",
+    "TestQueueRemoveOutOfRangePanics",
+    "TestQueueSimple",
+    "TestQueueWrapping"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "ring_queue",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 48,
+        "line": 98,
+        "original": "len(q.buf) > minQueueLen",
+        "replacement": "minQueueLen > len(q.buf)"
+      }
+    ]
+  }
+}

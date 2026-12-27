@@ -1,0 +1,51 @@
+{
+  "task_id": "shell_words__swap_operands_18",
+  "instruction": "Bug report for the shell word splitter and quoter:\n- Join(\"a$b\") and Join(\"x;y\") -> Join([\"a$b\"]) = \"\\\\$b\", want \"a\\\\$b\"\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "both_test.go",
+    "quote_test.go",
+    "unquote_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenJoinEscapesShellCharacters",
+    "TestJoinSplit",
+    "TestSimpleJoin"
+  ],
+  "pass_to_pass": [
+    "TestErrorSplit",
+    "TestHiddenAdjacentQuotedPartsFormOneWord",
+    "TestHiddenBackslashEscapesASpace",
+    "TestHiddenDoubleQuotesKeepUnknownEscapes",
+    "TestHiddenDoubleQuotesUnescapeDollar",
+    "TestHiddenEscapedNewlineBetweenWords",
+    "TestHiddenJoinEmptyArgument",
+    "TestHiddenJoinPlainWords",
+    "TestHiddenJoinQuotedWordEndingInQuote",
+    "TestHiddenJoinQuotedWordStartingWithQuote",
+    "TestHiddenJoinQuotesWhitespace",
+    "TestHiddenJoinSingleQuoteInsideQuotedWord",
+    "TestHiddenJoinTildeOnlyEscapedAtStart",
+    "TestHiddenSingleQuotesKeepBackslashes",
+    "TestHiddenSplitBlankInputGivesNoWords",
+    "TestHiddenSplitIgnoresOuterWhitespace",
+    "TestHiddenSplitOnTabsAndNewlines",
+    "TestHiddenTrailingBackslashInsideAWord",
+    "TestHiddenUnterminatedDoubleQuote",
+    "TestHiddenUnterminatedSingleQuote",
+    "TestSimpleSplit"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "shell_words",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 18,
+        "line": 55,
+        "original": "len(cur) < len(prev)",
+        "replacement": "len(prev) < len(cur)"
+      }
+    ]
+  }
+}

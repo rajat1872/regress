@@ -1,0 +1,58 @@
+{
+  "task_id": "shell_words__swap_operands_18__swap_operands_29",
+  "instruction": "Bug report for the shell word splitter and quoter:\n- Join(\"a$b\") and Join(\"x;y\") -> Join([\"a$b\"]) = \"\\\\$\", want \"a\\\\$b\"\n- Join(\"ls\", \"-la\", \"/tmp\") -> Join([\"ls\" \"-la\" \"/tmp\"]) = \"  \", want \"ls -la /tmp\"\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "both_test.go",
+    "quote_test.go",
+    "unquote_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenJoinEscapesShellCharacters",
+    "TestHiddenJoinPlainWords",
+    "TestHiddenJoinTildeOnlyEscapedAtStart",
+    "TestJoinSplit",
+    "TestSimpleJoin"
+  ],
+  "pass_to_pass": [
+    "TestErrorSplit",
+    "TestHiddenAdjacentQuotedPartsFormOneWord",
+    "TestHiddenBackslashEscapesASpace",
+    "TestHiddenDoubleQuotesKeepUnknownEscapes",
+    "TestHiddenDoubleQuotesUnescapeDollar",
+    "TestHiddenEscapedNewlineBetweenWords",
+    "TestHiddenJoinEmptyArgument",
+    "TestHiddenJoinQuotedWordEndingInQuote",
+    "TestHiddenJoinQuotedWordStartingWithQuote",
+    "TestHiddenJoinQuotesWhitespace",
+    "TestHiddenJoinSingleQuoteInsideQuotedWord",
+    "TestHiddenSingleQuotesKeepBackslashes",
+    "TestHiddenSplitBlankInputGivesNoWords",
+    "TestHiddenSplitIgnoresOuterWhitespace",
+    "TestHiddenSplitOnTabsAndNewlines",
+    "TestHiddenTrailingBackslashInsideAWord",
+    "TestHiddenUnterminatedDoubleQuote",
+    "TestHiddenUnterminatedSingleQuote",
+    "TestSimpleSplit"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "shell_words",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 18,
+        "line": 55,
+        "original": "len(cur) < len(prev)",
+        "replacement": "len(prev) < len(cur)"
+      },
+      {
+        "operator": "swap_operands",
+        "site_id": 29,
+        "line": 68,
+        "original": "len(prev) > 0",
+        "replacement": "0 > len(prev)"
+      }
+    ]
+  }
+}

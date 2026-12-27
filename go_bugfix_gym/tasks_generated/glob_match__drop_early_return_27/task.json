@@ -1,0 +1,51 @@
+{
+  "task_id": "glob_match__drop_early_return_27",
+  "instruction": "Bug report for the wildcard matcher:\n- MatchNoCase(\"HELLO\", \"hello\") and MatchNoCase(\"hello\", \"help\") -> MatchNoCase(\"HELLO\", \"hello\") = false, want true\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "match_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenNoCaseFoldsAsciiLetters",
+    "TestNoCase"
+  ],
+  "pass_to_pass": [
+    "TestAllowable",
+    "TestHiddenAllowableRange",
+    "TestHiddenEmptyInputs",
+    "TestHiddenEscapedSuffixAfterStar",
+    "TestHiddenEscapedWildcardsAreLiteral",
+    "TestHiddenExactLiteral",
+    "TestHiddenIsPatternChecksEveryCharacter",
+    "TestHiddenLeadingStarWithSuffix",
+    "TestHiddenMatchLimitReportsAStop",
+    "TestHiddenQuestionMarkNeedsExactlyOneCharacter",
+    "TestHiddenQuestionMarkTakesAWholeRune",
+    "TestHiddenRepeatedStarsCollapse",
+    "TestHiddenStarBetweenLiterals",
+    "TestHiddenStarThenQuestionMark",
+    "TestHiddenTrailingStar",
+    "TestHiddenTwoStarsInOnePattern",
+    "TestIsPattern",
+    "TestLimit",
+    "TestLotsaStars",
+    "TestMatch",
+    "TestMaxDepth",
+    "TestRandomInput",
+    "TestSuffix",
+    "TestWildcardMatch"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "glob_match",
+    "mutations": [
+      {
+        "operator": "drop_early_return",
+        "site_id": 27,
+        "line": 85,
+        "original": "if r >= 'A' && r <= 'Z' { return }",
+        "replacement": "(deleted)"
+      }
+    ]
+  }
+}

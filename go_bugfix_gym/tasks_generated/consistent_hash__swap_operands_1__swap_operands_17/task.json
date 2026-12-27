@@ -1,0 +1,69 @@
+{
+  "task_id": "consistent_hash__swap_operands_1__swap_operands_17",
+  "instruction": "Bug report for the consistent hash ring:\n- members abcdefg, hijklmn, opqrstu, Get on fixed keys, Remove(\"hijklmn\"), Get again -> 0. got \"hijklmn\", expected \"abcdefg\" before rm\n- members abcdefg, hijklmn, opqrstu, then Get(\"ggg\"), Get(\"hhh\") and Get(\"iiiii\") -> 0. got \"hijklmn\", expected \"abcdefg\"\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "consistent_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestGetMultiple",
+    "TestGetMultipleRemove",
+    "TestGetN",
+    "TestGetNLess",
+    "TestGetNMore",
+    "TestGetTwo",
+    "TestHiddenSearchFindsTheNextPointClockwise",
+    "TestHiddenSetReplacesTheMembers",
+    "TestRemove",
+    "TestSet"
+  ],
+  "pass_to_pass": [
+    "TestAdd",
+    "TestAddCollision",
+    "TestDistributionCRC",
+    "TestDistributionFnv",
+    "TestGetEmpty",
+    "TestGetMultipleQuick",
+    "TestGetMultipleRemoveQuick",
+    "TestGetNLessQuick",
+    "TestGetNMoreQuick",
+    "TestGetNQuick",
+    "TestGetSingle",
+    "TestGetTwoOnlyOneInCircle",
+    "TestGetTwoOnlyTwoQuick",
+    "TestGetTwoQuick",
+    "TestHiddenAddingAMemberOnlyTakesKeys",
+    "TestHiddenEmptyRingErrors",
+    "TestHiddenGetNStartsWithTheOwner",
+    "TestHiddenGetNStopsAtTheMemberCount",
+    "TestHiddenGetTwoGivesTwoDifferentMembers",
+    "TestHiddenGetTwoWithOneMember",
+    "TestHiddenHashesMatchTheStandardAlgorithms",
+    "TestHiddenMembersListsEveryMember",
+    "TestHiddenRemovingAMemberMovesOnlyItsKeys",
+    "TestHiddenReplicaCountFollowsTheSetting",
+    "TestHiddenSearchWrapsAroundTheRing",
+    "TestNew",
+    "TestRemoveNonExisting"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "consistent_hash",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 1,
+        "line": 38,
+        "original": "x[i] < x[j]",
+        "replacement": "x[j] < x[i]"
+      },
+      {
+        "operator": "swap_operands",
+        "site_id": 17,
+        "line": 101,
+        "original": "i < c.NumberOfReplicas",
+        "replacement": "c.NumberOfReplicas < i"
+      }
+    ]
+  }
+}

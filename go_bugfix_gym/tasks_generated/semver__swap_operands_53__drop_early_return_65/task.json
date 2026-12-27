@@ -1,0 +1,64 @@
+{
+  "task_id": "semver__swap_operands_53__drop_early_return_65",
+  "instruction": "Bug report for the semantic version library:\n- json.Marshal and json.Unmarshal of a list of version pairs -> invalid semver string\n- Compare, LessThan and Equal over pairs such as 1.0.0-rc.1 vs 1.0.0-beta.11 and 1.2.3-a.10 vs 1.2.3-a.5 -> 0.0.1 should not be equal to 0.0.0\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "semver_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "ExampleVersion_LessThan",
+    "TestCompare",
+    "TestHiddenMajorDecidesFirst",
+    "TestHiddenPatchBreaksATie",
+    "TestHiddenSortPutsPreReleaseBeforeRelease",
+    "TestJSON"
+  ],
+  "pass_to_pass": [
+    "TestBadInput",
+    "TestBumpMajor",
+    "TestBumpMinor",
+    "TestBumpPatch",
+    "TestFlag",
+    "TestHiddenBumpMajorResetsTheRest",
+    "TestHiddenBumpMinorResetsPatch",
+    "TestHiddenBumpPatchClearsPreRelease",
+    "TestHiddenHyphenInsideMetadataIsNotAPreRelease",
+    "TestHiddenJSONEmptyStringLeavesZeroVersion",
+    "TestHiddenJSONNeedsQuotes",
+    "TestHiddenLessThanIsStrict",
+    "TestHiddenLongerPreReleaseWinsOnEqualPrefix",
+    "TestHiddenMarshalJSONQuotesTheString",
+    "TestHiddenMetadataIsIgnoredWhenComparing",
+    "TestHiddenNumericIdentifierBelowAlphanumeric",
+    "TestHiddenNumericPreReleaseComparedAsNumbers",
+    "TestHiddenParsesEveryPart",
+    "TestHiddenRejectsEmptyPreReleaseIdentifier",
+    "TestHiddenRejectsNonNumericMinor",
+    "TestHiddenRejectsTwoPartVersion",
+    "TestHiddenReleaseOutranksItsPreRelease",
+    "TestHiddenStringRoundTrip",
+    "TestMust",
+    "TestSort",
+    "TestString"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "semver",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 53,
+        "line": 142,
+        "original": "l < 2",
+        "replacement": "2 < l"
+      },
+      {
+        "operator": "drop_early_return",
+        "site_id": 65,
+        "line": 151,
+        "original": "if cmp != 0 { return }",
+        "replacement": "(deleted)"
+      }
+    ]
+  }
+}

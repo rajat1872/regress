@@ -1,0 +1,39 @@
+{
+  "task_id": "lfu_cache__drop_early_return_2",
+  "instruction": "Bug report for the LFU cache:\n- UpperBound 3, LowerBound 1, Set hot, Get hot 3 times, Set 3 new keys, then Get hot and Len() -> UpperBound 3, LowerBound 1, hot used 4 times then 3 new keys: Get(hot) = <nil>, Len() = 1; want kept and 1\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "lfu_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenBoundsKeepTheFrequentKey",
+    "TestHiddenEvictTakesTheLeastUsed",
+    "TestHiddenEvictTwoTakesTheTwoLeastUsed",
+    "TestHiddenOverwriteCountsAsAUse",
+    "TestHiddenSetOverwritesWithoutGrowing",
+    "TestLFU"
+  ],
+  "pass_to_pass": [
+    "TestBoundsMgmt",
+    "TestEviction",
+    "TestHiddenBoundsEvictDownToLowerBound",
+    "TestHiddenBoundsStayOffWhenLowerBoundIsZero",
+    "TestHiddenEmptyFrequencyBucketsAreRemoved",
+    "TestHiddenEvictionChannelGetsEveryEvictedEntry",
+    "TestHiddenLenDropsAfterEvict",
+    "TestHiddenMissingKeyIsNil"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "lfu_cache",
+    "mutations": [
+      {
+        "operator": "drop_early_return",
+        "site_id": 2,
+        "line": 50,
+        "original": "return",
+        "replacement": "(deleted)"
+      }
+    ]
+  }
+}

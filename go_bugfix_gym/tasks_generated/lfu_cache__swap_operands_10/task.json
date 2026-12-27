@@ -1,0 +1,39 @@
+{
+  "task_id": "lfu_cache__swap_operands_10",
+  "instruction": "Bug report for the LFU cache:\n- UpperBound 10, LowerBound 5, Set 100 keys, then Len() -> Bounds management failed to evict properly: 100\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "lfu_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestBoundsMgmt",
+    "TestHiddenBoundsEvictDownToLowerBound",
+    "TestHiddenBoundsKeepTheFrequentKey"
+  ],
+  "pass_to_pass": [
+    "TestEviction",
+    "TestHiddenBoundsStayOffWhenLowerBoundIsZero",
+    "TestHiddenEmptyFrequencyBucketsAreRemoved",
+    "TestHiddenEvictTakesTheLeastUsed",
+    "TestHiddenEvictTwoTakesTheTwoLeastUsed",
+    "TestHiddenEvictionChannelGetsEveryEvictedEntry",
+    "TestHiddenLenDropsAfterEvict",
+    "TestHiddenMissingKeyIsNil",
+    "TestHiddenOverwriteCountsAsAUse",
+    "TestHiddenSetOverwritesWithoutGrowing",
+    "TestLFU"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "lfu_cache",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 10,
+        "line": 71,
+        "original": "c.UpperBound > 0",
+        "replacement": "0 > c.UpperBound"
+      }
+    ]
+  }
+}

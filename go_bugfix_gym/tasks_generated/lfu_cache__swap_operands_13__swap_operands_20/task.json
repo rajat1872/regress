@@ -1,0 +1,46 @@
+{
+  "task_id": "lfu_cache__swap_operands_13__swap_operands_20",
+  "instruction": "Bug report for the LFU cache:\n- UpperBound 10, LowerBound 5, Set 100 keys, then Len() -> Bounds management failed to evict properly: 100\n- UpperBound 4, LowerBound 2, Set 5 keys, then Len() -> UpperBound 4, LowerBound 2, Set 5 keys: Len() = 5, want 2\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "lfu_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestBoundsMgmt",
+    "TestHiddenBoundsEvictDownToLowerBound",
+    "TestHiddenBoundsKeepTheFrequentKey"
+  ],
+  "pass_to_pass": [
+    "TestEviction",
+    "TestHiddenBoundsStayOffWhenLowerBoundIsZero",
+    "TestHiddenEmptyFrequencyBucketsAreRemoved",
+    "TestHiddenEvictTakesTheLeastUsed",
+    "TestHiddenEvictTwoTakesTheTwoLeastUsed",
+    "TestHiddenEvictionChannelGetsEveryEvictedEntry",
+    "TestHiddenLenDropsAfterEvict",
+    "TestHiddenMissingKeyIsNil",
+    "TestHiddenOverwriteCountsAsAUse",
+    "TestHiddenSetOverwritesWithoutGrowing",
+    "TestLFU"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "lfu_cache",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 13,
+        "line": 71,
+        "original": "c.LowerBound > 0",
+        "replacement": "0 > c.LowerBound"
+      },
+      {
+        "operator": "swap_operands",
+        "site_id": 20,
+        "line": 73,
+        "original": "c.len - c.LowerBound",
+        "replacement": "c.LowerBound - c.len"
+      }
+    ]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "task_id": "exponential_backoff__swap_operands_9",
+  "instruction": "Bug report for the backoff policies:\n- initial MaxInt64/2, multiplier 2.1, no max, three delays -> got: 500000000, expected: 4611686018427387903\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "backoff_test.go",
+    "exponential_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestBackOffNoCapDoesNotOverflow",
+    "TestBackOffNonPositiveInitialIntervalUsesDefault",
+    "TestBackOffOverflow",
+    "TestBackOffTinyIntervalStillGrows",
+    "TestHiddenDelayGrowsByTheMultiplier",
+    "TestHiddenDelayStopsAtMaxInterval",
+    "TestHiddenFirstDelayIsTheInitialInterval",
+    "TestHiddenFractionalGrowthRoundsDown",
+    "TestHiddenGrowthWithoutACap",
+    "TestHiddenResetStartsTheScheduleOver",
+    "TestMultiplierBelowOneKeepsIntervalConstant"
+  ],
+  "pass_to_pass": [
+    "TestBackOff",
+    "TestBackOffCapsInitialInterval",
+    "TestBackOffNeverNegative",
+    "TestBackOffNonPositiveMaxIntervalMeansNoCap",
+    "TestBackOffRandomizedOverflow",
+    "TestConstantBackOff",
+    "TestConstantBackOffNegativeIntervalIsZero",
+    "TestGetRandomizedInterval",
+    "TestHiddenConstantBackOffKeepsItsInterval",
+    "TestHiddenConstructorUsesTheDefaults",
+    "TestHiddenJitterHighestRandomGivesTheHighEnd",
+    "TestHiddenJitterLowestRandomGivesTheLowEnd",
+    "TestHiddenJitterMidpointGivesTheInterval",
+    "TestHiddenNoJitterReturnsTheIntervalExactly",
+    "TestHiddenStopIsMinusOne",
+    "TestNextBackOffMillis",
+    "TestRandomizationFactorLimited"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "exponential_backoff",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 9,
+        "line": 146,
+        "original": "b.currentInterval <= 0",
+        "replacement": "0 <= b.currentInterval"
+      }
+    ]
+  }
+}
