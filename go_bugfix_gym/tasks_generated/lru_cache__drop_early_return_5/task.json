@@ -1,0 +1,30 @@
+{
+  "task_id": "lru_cache__drop_early_return_5",
+  "instruction": "Bug report for the LRU cache:\n- New(3), Put k1=0, k2=1, k3=2, Get(\"k1\"), Put(\"k2\", 99), Put(\"k4\", 4), then Get every key -> k1 should still be cached\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "cache_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenMixedAccessPattern"
+  ],
+  "pass_to_pass": [
+    "TestEvictsWhenFull",
+    "TestHiddenGetRefreshesRecency",
+    "TestHiddenLargerCapacity",
+    "TestPutThenGet"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "lru_cache",
+    "mutations": [
+      {
+        "operator": "drop_early_return",
+        "site_id": 5,
+        "line": 47,
+        "original": "return",
+        "replacement": "(deleted)"
+      }
+    ]
+  }
+}

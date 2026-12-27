@@ -1,0 +1,38 @@
+{
+  "task_id": "merge_intervals__off_by_one_4__flip_comparison_14",
+  "instruction": "Bug report for Merge:\n- Merge(nil) -> panics: runtime error: index out of range [0] with length 0\n- Merge([{50 60} {0 50} {61 70}]) -> Merge = [{0 50} {50 60} {61 70}], want [{0 60} {61 70}]\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "intervals_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenTouchingSlots",
+    "TestMergeEmpty"
+  ],
+  "pass_to_pass": [
+    "TestHiddenInputNotMutated",
+    "TestHiddenNestedSlots",
+    "TestHiddenUnsortedInput",
+    "TestMergeSortedOverlaps"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "merge_intervals",
+    "mutations": [
+      {
+        "operator": "off_by_one",
+        "site_id": 4,
+        "line": 16,
+        "original": "0",
+        "replacement": "1"
+      },
+      {
+        "operator": "flip_comparison",
+        "site_id": 14,
+        "line": 30,
+        "original": "<=",
+        "replacement": "<"
+      }
+    ]
+  }
+}

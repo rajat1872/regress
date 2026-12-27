@@ -1,0 +1,31 @@
+{
+  "task_id": "merge_intervals__drop_early_return_0",
+  "instruction": "Bug report for Merge:\n- Merge(nil) -> panics: runtime error: index out of range [0] with length 0\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "intervals_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestMergeEmpty"
+  ],
+  "pass_to_pass": [
+    "TestHiddenInputNotMutated",
+    "TestHiddenNestedSlots",
+    "TestHiddenTouchingSlots",
+    "TestHiddenUnsortedInput",
+    "TestMergeSortedOverlaps"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "merge_intervals",
+    "mutations": [
+      {
+        "operator": "drop_early_return",
+        "site_id": 0,
+        "line": 16,
+        "original": "if len(slots) == 0 { return }",
+        "replacement": "(deleted)"
+      }
+    ]
+  }
+}

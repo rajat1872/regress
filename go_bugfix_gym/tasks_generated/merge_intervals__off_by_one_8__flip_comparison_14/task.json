@@ -1,0 +1,38 @@
+{
+  "task_id": "merge_intervals__off_by_one_8__flip_comparison_14",
+  "instruction": "Bug report for Merge:\n- Merge([{50 60} {0 50} {61 70}]) -> Merge = [{0 50} {61 70}], want [{0 60} {61 70}]\n- Merge([{300 330} {10 20} {15 40} {320 400}]) -> Merge = [{10 20} {300 400}], want [{10 40} {300 400}]\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "intervals_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenTouchingSlots",
+    "TestHiddenUnsortedInput",
+    "TestMergeSortedOverlaps"
+  ],
+  "pass_to_pass": [
+    "TestHiddenInputNotMutated",
+    "TestHiddenNestedSlots",
+    "TestMergeEmpty"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "merge_intervals",
+    "mutations": [
+      {
+        "operator": "off_by_one",
+        "site_id": 8,
+        "line": 27,
+        "original": "1",
+        "replacement": "2"
+      },
+      {
+        "operator": "flip_comparison",
+        "site_id": 14,
+        "line": 30,
+        "original": "<=",
+        "replacement": "<"
+      }
+    ]
+  }
+}
