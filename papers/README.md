@@ -22,5 +22,6 @@ template:
 | Let's Verify Step by Step (outcome vs process) | 5 | [lets_verify.md](lets_verify.md) |
 | Tülu 3, the RLVR section (verifiable rewards) | 6 | [tulu3_rlvr.md](tulu3_rlvr.md) |
 | τ-bench (pass^k, simulated users, end-state checks) | 7 | [tau_bench.md](tau_bench.md) |
+| INTELLECT-3 (environments, Hub, sandboxes, async RL) | 8 | [intellect3.md](intellect3.md) |
 
 New breakdowns are added on the day their paper comes up in the plan.
