@@ -130,7 +130,7 @@ def run(policy_specs: list[str], task_dirs: list[Path], samples: int, out_path: 
 
 
 def save_trajectory(trajectory_path: Path, trajectories_dir: Path, spec: str, task_id: str, sample_index: int) -> Path:
-    """Keep the episode's trajectory gzipped next to rollouts.jsonl (about 10x smaller than the JSONL)."""
+    """Keep the episode's trajectory gzipped next to rollouts.jsonl (4-8x smaller than plain JSONL on our episodes)."""
     policy_slug = spec.replace(":", "_").replace("/", "_")
     saved = trajectories_dir / policy_slug / f"{task_id}__sample{sample_index}.jsonl.gz"
     saved.parent.mkdir(parents=True, exist_ok=True)
