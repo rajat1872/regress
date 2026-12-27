@@ -27,8 +27,12 @@ class ToolError(Exception):
 
 
 class WorkspaceTools:
-    def __init__(self, workspace: Path, build_cache_root: Path):
+    def __init__(self, workspace: Path, build_cache_root: Path, test_packages: list[str] = ("./...",),
+                 test_timeout_seconds: int = VISIBLE_TEST_TIMEOUT_SECONDS):
         self.workspace = workspace.resolve()
+        # A real repo runs only its task's packages, with that task's (longer) timeout.
+        self.test_packages = test_packages
+        self.test_timeout_seconds = test_timeout_seconds
         # One Go build cache per episode, kept outside the workspace. Reusing it across this
         # episode's test runs saves ~10s per run; it is never shared with another episode
         # or with the grader, so agent-compiled code can't poison anyone else's build.
@@ -41,7 +45,8 @@ class WorkspaceTools:
             for path in self.workspace.rglob("*")
             if path.is_file()
         )
-        return "\n".join(relative_paths) or "(workspace is empty)"
+        # Capped like every other observation: a real repo's file list runs to tens of thousands of characters.
+        return truncate("\n".join(relative_paths)) or "(workspace is empty)"
 
     def read_file(self, path: str) -> str:
         target = self._resolve_inside_workspace(path)
@@ -63,7 +68,7 @@ class WorkspaceTools:
         with tempfile.TemporaryDirectory(prefix="visible_tests_") as scratch:
             module_copy = Path(scratch) / "module"
             shutil.copytree(self.workspace, module_copy)
-            run = run_go_tests(module_copy, self.build_cache_root, VISIBLE_TEST_TIMEOUT_SECONDS)
+            run = run_go_tests(module_copy, self.build_cache_root, self.test_timeout_seconds, self.test_packages)
 
         if run.infra_error:
             return f"could not run tests: {run.infra_error}"

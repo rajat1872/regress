@@ -175,6 +175,12 @@ mutations, keeps only mutants that a test actually catches, labels
 `fail_to_pass` / `pass_to_pass` by running the tests, and proves each task
 with this grader. Generated tasks live in [`tasks_generated/`](tasks_generated/).
 
+## Real-world tasks
+
+See [`real_world/`](real_world/): Go bugs from merged pull requests in cli/cli, grpc-go and go-zero,
+taken from Multi-SWE-bench and converted into this task format, graded by the same grader. The data
+is downloaded locally and never committed.
+
 ## Running an agent on a task
 
 See [`harness/`](harness/): a ReAct loop (thought, one tool call, observation)

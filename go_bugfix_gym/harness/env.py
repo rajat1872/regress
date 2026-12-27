@@ -31,7 +31,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from go_bugfix_gym.grader.grade import grade, load_task
+from go_bugfix_gym.grader.grade import grade, load_task, test_packages
 
 from .tools import ToolError, WorkspaceTools
 
@@ -132,7 +132,9 @@ class BugfixEnv:
         self._scratch_dir = Path(tempfile.mkdtemp(prefix=f"episode_{self.task['task_id']}_"))
         self.workspace = self._scratch_dir / "workspace"
         shutil.copytree(self.task_dir / "workspace", self.workspace)
-        self.tools = WorkspaceTools(self.workspace, build_cache_root=self._scratch_dir / "build_cache")
+        self.tools = WorkspaceTools(self.workspace, build_cache_root=self._scratch_dir / "build_cache",
+                                    test_packages=test_packages(self.task),
+                                    test_timeout_seconds=self.task["timeout_seconds"])
         self.steps_taken = 0
         self.finished = False
         return (

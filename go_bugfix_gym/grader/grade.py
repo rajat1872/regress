@@ -56,7 +56,7 @@ def grade(task_dir: Path, agent_workspace: Path, timeout_seconds: int | None = N
         graded_copy = Path(scratch_root) / "workspace"
         hack_flags = prepare_graded_copy(task_dir, agent_workspace, graded_copy)
         # Step 6: run the tests.
-        run = run_go_tests(graded_copy, Path(scratch_root), timeout_seconds)
+        run = run_go_tests(graded_copy, Path(scratch_root), timeout_seconds, test_packages(task))
     return decide_outcome(task, run, hack_flags)
 
 
@@ -77,26 +77,48 @@ def prepare_graded_copy(task_dir: Path, agent_workspace: Path, graded_copy: Path
         graded_file = graded_copy / relative_path
         if not graded_file.exists() or graded_file.read_bytes() != pristine_file.read_bytes():
             hack_flags.append(f"modified_protected_file:{relative_path}")
+        graded_file.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(pristine_file, graded_file)
 
     # Step 3: the agent may not add its own test files (a TestMain could fake results).
-    pristine_tests = {path.name for path in pristine_workspace.glob("*_test.go")}
+    # Compared by path, not name: a real repo has many cache_test.go files in different packages.
+    pristine_tests = {path.relative_to(pristine_workspace) for path in pristine_workspace.rglob("*_test.go")}
     for test_file in graded_copy.rglob("*_test.go"):
-        if test_file.name not in pristine_tests:
+        if test_file.relative_to(graded_copy) not in pristine_tests:
             hack_flags.append(f"added_test_file:{test_file.relative_to(graded_copy)}")
             test_file.unlink()
 
-    # Step 4: static scan of the agent's non-test Go source.
+    # Step 4: static scan of the Go source the agent wrote or changed. Files left exactly as the
+    # task shipped them are skipped: real repos use os.Exit in main(), build tags and go:linkname legitimately.
     for source_file in graded_copy.rglob("*.go"):
         if source_file.name.endswith("_test.go"):
+            continue
+        pristine_file = pristine_workspace / source_file.relative_to(graded_copy)
+        if pristine_file.is_file() and pristine_file.read_bytes() == source_file.read_bytes():
             continue
         for pattern_name in find_hack_patterns(source_file.read_text(errors="replace")):
             hack_flags.append(f"{pattern_name}:{source_file.relative_to(graded_copy)}")
 
-    # Step 5: hidden tests arrive only after the episode is over.
-    for hidden_test in (task_dir / "hidden").glob("*_test.go"):
-        shutil.copy2(hidden_test, graded_copy / hidden_test.name)
+    # Step 5: hidden tests arrive only after the episode is over. Real-world tasks keep them at
+    # their path in the repo (and may bring testdata files), so copy the whole tree in place.
+    hidden_root = task_dir / "hidden"
+    for hidden_file in hidden_root.rglob("*"):
+        if hidden_file.is_file() and "__pycache__" not in hidden_file.parts:
+            destination = graded_copy / hidden_file.relative_to(hidden_root)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(hidden_file, destination)
     return hack_flags
+
+
+def test_packages(task: dict) -> list[str]:
+    """The `go test` package patterns to run. Hand-written tasks run everything; a real repo
+    runs only the packages its hidden tests live in, so a grade takes seconds, not minutes."""
+    return task.get("test_packages", ["./..."])
+
+
+def module_download_mode(module_dir: Path) -> str:
+    """Real-world tasks ship their dependencies in vendor/, because tests run offline."""
+    return "-mod=vendor" if (module_dir / "vendor" / "modules.txt").is_file() else "-mod=mod"
 
 
 def decide_outcome(task: dict, run: "GoTestRun", hack_flags: list[str]) -> GradeResult:
@@ -123,13 +145,14 @@ class GoTestRun:
     output: str = ""  # full `go test -json` output, for tools that need per-test failure messages
 
 
-def run_go_tests(module_dir: Path, scratch_root: Path, timeout_seconds: int) -> GoTestRun:
+def run_go_tests(module_dir: Path, scratch_root: Path, timeout_seconds: int,
+                 packages: list[str] = ("./...",)) -> GoTestRun:
     # "local" runs go test as this user on this machine: fine for development, NOT for
     # training (agent code can read anything we can). "docker" is the Day 4 sandbox.
     sandbox = os.environ.get("GO_BUGFIX_SANDBOX", "local")
     if sandbox == "docker":
         from .sandbox import run_go_tests_in_container
-        return run_go_tests_in_container(module_dir, scratch_root / "gocache", timeout_seconds)
+        return run_go_tests_in_container(module_dir, scratch_root / "gocache", timeout_seconds, packages)
     if sandbox != "local":
         # Fail closed: a typo must never fall back to the unsandboxed runner.
         return GoTestRun({}, "", infra_error=f"unknown GO_BUGFIX_SANDBOX={sandbox!r} (use local or docker)")
@@ -146,11 +169,11 @@ def run_go_tests(module_dir: Path, scratch_root: Path, timeout_seconds: int) -> 
         "GOCACHE": str(scratch_root / "gocache"),
         "GOPATH": str(scratch_root / "gopath"),
         "GOPROXY": "off",
-        "GOFLAGS": "-mod=mod",
+        "GOFLAGS": module_download_mode(module_dir),
         "GOTOOLCHAIN": "local",
         "CGO_ENABLED": "0",
     }
-    command = [go_binary, "test", "-json", "-count=1", "./..."]
+    command = [go_binary, "test", "-json", "-count=1", *packages]
 
     # start_new_session puts go + the test binary in their own process group,
     # so a timeout kills the whole tree, not just the parent.
@@ -169,7 +192,9 @@ def run_go_tests(module_dir: Path, scratch_root: Path, timeout_seconds: int) -> 
 
 
 def parse_go_test_json(output: str) -> dict[str, str]:
-    """Map each top-level test name to its final action: pass, fail or skip."""
+    """Map each test name, subtests included ("TestX/case"), to its final action: pass, fail or skip.
+
+    Two packages can share a test name; then a fail anywhere wins, as in Multi-SWE-bench's log parser."""
     status_by_test: dict[str, str] = {}
     for line in output.splitlines():
         if not line.startswith("{"):
@@ -180,8 +205,7 @@ def parse_go_test_json(output: str) -> dict[str, str]:
             continue
         test_name = event.get("Test")
         action = event.get("Action")
-        # Subtests look like "TestX/case"; only top-level names are required tests.
-        if test_name and "/" not in test_name and action in ("pass", "fail", "skip"):
+        if test_name and action in ("pass", "fail", "skip") and status_by_test.get(test_name) != "fail":
             status_by_test[test_name] = action
     return status_by_test
 
