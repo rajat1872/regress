@@ -1,0 +1,61 @@
+{
+  "task_id": "exponential_backoff__swap_operands_16__drop_early_return_22",
+  "instruction": "Bug report for the backoff policies:\n- initial 1s with multiplier 1, 0.5, 0, -2 or NaN, 10 delays each -> Multiplier=1: NextBackOff() #1 = 1m0s, want 1s\n- initial 500ms, randomization 0.1, multiplier 2, max 5s, then 10 delays -> got: 5000000000, expected: 500000000\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "backoff_test.go",
+    "exponential_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestBackOff",
+    "TestBackOffCapsInitialInterval",
+    "TestBackOffNonPositiveInitialIntervalUsesDefault",
+    "TestBackOffTinyIntervalStillGrows",
+    "TestHiddenDelayGrowsByTheMultiplier",
+    "TestHiddenDelayStopsAtMaxInterval",
+    "TestHiddenFirstDelayIsTheInitialInterval",
+    "TestHiddenFractionalGrowthRoundsDown",
+    "TestHiddenResetStartsTheScheduleOver",
+    "TestMultiplierBelowOneKeepsIntervalConstant"
+  ],
+  "pass_to_pass": [
+    "TestBackOffNeverNegative",
+    "TestBackOffNoCapDoesNotOverflow",
+    "TestBackOffNonPositiveMaxIntervalMeansNoCap",
+    "TestBackOffOverflow",
+    "TestBackOffRandomizedOverflow",
+    "TestConstantBackOff",
+    "TestConstantBackOffNegativeIntervalIsZero",
+    "TestGetRandomizedInterval",
+    "TestHiddenConstantBackOffKeepsItsInterval",
+    "TestHiddenConstructorUsesTheDefaults",
+    "TestHiddenGrowthWithoutACap",
+    "TestHiddenJitterHighestRandomGivesTheHighEnd",
+    "TestHiddenJitterLowestRandomGivesTheLowEnd",
+    "TestHiddenJitterMidpointGivesTheInterval",
+    "TestHiddenNoJitterReturnsTheIntervalExactly",
+    "TestHiddenStopIsMinusOne",
+    "TestNextBackOffMillis",
+    "TestRandomizationFactorLimited"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "exponential_backoff",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 16,
+        "line": 149,
+        "original": "b.currentInterval > b.MaxInterval",
+        "replacement": "b.MaxInterval > b.currentInterval"
+      },
+      {
+        "operator": "drop_early_return",
+        "site_id": 22,
+        "line": 172,
+        "original": "if !(b.Multiplier > 1) { return }",
+        "replacement": "(deleted)"
+      }
+    ]
+  }
+}

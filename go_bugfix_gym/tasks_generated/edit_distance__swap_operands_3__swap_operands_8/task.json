@@ -1,0 +1,57 @@
+{
+  "task_id": "edit_distance__swap_operands_3__swap_operands_8",
+  "instruction": "Bug report for the edit distance library:\n- Calculate(\"a-suffix\", \"b-suffix\", 0, 1, 1, 1) -> Calculate(\"a-suffix\", \"b-suffix\") = (distance 1, prefix 0, suffix 0), want (1, 0, 7)\n- Calculate(\"prefix-a\", \"prefix-b\", 0, 1, 1, 1) -> Calculate(\"prefix-a\", \"prefix-b\") = (distance 1, prefix 0, suffix 0), want (1, 7, 0)\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "levenshtein_test.go",
+    "params_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenCommonPrefixIsReported",
+    "TestHiddenCommonSuffixIsReported",
+    "TestHiddenMatchAddsAPrefixBonus",
+    "Test_Metrics"
+  ],
+  "pass_to_pass": [
+    "TestHiddenBonusScaleIsCapped",
+    "TestHiddenClassicDistance",
+    "TestHiddenCloneOfNilGivesDefaults",
+    "TestHiddenDeleteCost",
+    "TestHiddenDistanceIsSymmetricWithDefaultCosts",
+    "TestHiddenEmptyFirstStringCostsInserts",
+    "TestHiddenEmptySecondStringCostsDeletes",
+    "TestHiddenInsertCost",
+    "TestHiddenLargeMaxCostMeansUnlimited",
+    "TestHiddenMatchGivesNoBonusBelowThreshold",
+    "TestHiddenMaxCostEqualToTheDistanceIsExact",
+    "TestHiddenMaxCostLengthGapShortcut",
+    "TestHiddenMaxCostStopsEarly",
+    "TestHiddenMinScoreAboveOneIsNeverMet",
+    "TestHiddenMinScoreZeroesLowScores",
+    "TestHiddenNegativeScoreSettingsAreIgnored",
+    "TestHiddenSimilarityOfDisjointStrings",
+    "TestHiddenSimilarityWithEmptyStrings",
+    "TestHiddenSubstituteOrDeleteAndInsert",
+    "Test_Params"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "edit_distance",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 3,
+        "line": 42,
+        "original": "prefixLen < l2",
+        "replacement": "l2 < prefixLen"
+      },
+      {
+        "operator": "swap_operands",
+        "site_id": 8,
+        "line": 51,
+        "original": "0 < l1",
+        "replacement": "l1 < 0"
+      }
+    ]
+  }
+}

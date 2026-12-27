@@ -1,7 +1,7 @@
 """Task factory: turn correct Go code + its tests into many bug-fix tasks.
 
-For each correct package (from the hand-written tasks with their oracle fix
-applied), the factory:
+For each correct package (the hand-written tasks with their oracle fix applied,
+plus the open-source packages under factory/sources/), the factory:
   1. lists every mutation site with the Go `mutate` tool,
   2. applies one mutation at a time and runs the full test suite,
   3. keeps the mutant only if it passes the QA checks below,
@@ -48,11 +48,16 @@ HAND_WRITTEN_TASKS = GYM_ROOT / "tasks"
 GENERATED_TASKS = GYM_ROOT / "tasks_generated"
 MUTATE_TOOL_SOURCE = Path(__file__).resolve().parent / "mutate"
 BUG_REPORTS = Path(__file__).resolve().parent / "bug_reports.json"
+# Correct code taken from open-source repos: <name>/workspace, <name>/hidden, plus licence files.
+OPEN_SOURCE_PACKAGES = Path(__file__).resolve().parent / "sources"
 
 MUTANT_TIMEOUT_SECONDS = 20
 MAX_BREADTH = 0.6  # reject if more than 60% of tests fail
 # Bug classes that change code structure rather than flip one token.
 STRUCTURAL_OPERATORS = {"drop_early_return", "swap_operands"}
+# One bug may appear in at most this many kept 2-bug tasks, so the pairs of a source are not
+# all variations of the same bug.
+MAX_PAIRS_PER_BUG = 2
 
 
 @dataclass
@@ -62,6 +67,7 @@ class SourcePackage:
     target_file: str           # the non-test file we mutate
     visible_tests: list[str]   # test files the agent will see
     hidden_tests: dict[str, str]  # file name -> contents, copied in only at grading
+    notice_files: list[Path] = field(default_factory=list)  # licence + attribution, copied next to each task
 
 
 @dataclass
@@ -97,22 +103,34 @@ def load_oracle(task_dir: Path):
 
 
 def source_packages(work_root: Path) -> list[SourcePackage]:
-    """Correct packages = each hand-written task's workspace with its oracle fix applied."""
+    """Correct packages: each hand-written task's workspace with its oracle fix applied,
+    then each open-source package, which is correct as it is."""
     packages = []
     for task_dir in sorted(path for path in HAND_WRITTEN_TASKS.iterdir() if (path / "task.json").exists()):
         correct_dir = work_root / "sources" / task_dir.name
         shutil.copytree(task_dir / "workspace", correct_dir)
         load_oracle(task_dir).apply(correct_dir)
-        non_test_files = [p.name for p in correct_dir.glob("*.go") if not p.name.endswith("_test.go")]
-        assert len(non_test_files) == 1, f"{task_dir.name}: expected one source file, got {non_test_files}"
-        packages.append(SourcePackage(
-            name=task_dir.name,
-            correct_dir=correct_dir,
-            target_file=non_test_files[0],
-            visible_tests=sorted(p.name for p in correct_dir.glob("*_test.go")),
-            hidden_tests={p.name: p.read_text() for p in (task_dir / "hidden").glob("*_test.go")},
-        ))
+        packages.append(describe_package(task_dir, correct_dir, notice_files=[]))
+    for source_dir in sorted(path for path in OPEN_SOURCE_PACKAGES.iterdir() if (path / "workspace").is_dir()):
+        correct_dir = work_root / "sources" / source_dir.name
+        shutil.copytree(source_dir / "workspace", correct_dir)
+        notices = sorted(path for path in source_dir.iterdir() if path.is_file())
+        assert any(path.name.startswith("LICENSE") for path in notices), f"{source_dir.name}: no LICENSE file"
+        packages.append(describe_package(source_dir, correct_dir, notice_files=notices))
     return packages
+
+
+def describe_package(package_dir: Path, correct_dir: Path, notice_files: list[Path]) -> SourcePackage:
+    non_test_files = [p.name for p in correct_dir.glob("*.go") if not p.name.endswith("_test.go")]
+    assert len(non_test_files) == 1, f"{package_dir.name}: expected one source file, got {non_test_files}"
+    return SourcePackage(
+        name=package_dir.name,
+        correct_dir=correct_dir,
+        target_file=non_test_files[0],
+        visible_tests=sorted(p.name for p in correct_dir.glob("*_test.go")),
+        hidden_tests={p.name: p.read_text() for p in (package_dir / "hidden").glob("*_test.go")},
+        notice_files=notice_files,
+    )
 
 
 def run_all_tests(package_dir: Path, hidden_tests: dict[str, str], work_root: Path):
@@ -216,9 +234,11 @@ def bug_report(package: SourcePackage, verdict: MutantVerdict, components: list[
     for component in sorted(components, key=lambda component: len(component.fail_to_pass)):
         still_failing = [name for name in component.fail_to_pass
                          if name in verdict.fail_to_pass and name not in symptom_tests]
+        # Prefer a test whose message says what went wrong over a bare t.Fatal().
+        still_failing.sort(key=lambda name: len(verdict.failure_messages.get(name, "")) < 10)
         if still_failing:
             symptom_tests.append(still_failing[0])
-    symptoms = [f"- {report['scenarios'][name]} -> {verdict.failure_messages.get(name, 'wrong result')}"
+    symptoms = [f"- {report['scenarios'][name]} -> {verdict.failure_messages.get(name) or 'wrong result'}"
                 for name in symptom_tests]
     instruction = (f"Bug report for {report['subject']}:\n" + "\n".join(symptoms) + "\n"
                    "Find and fix the cause. The doc comments describe the intended behaviour. "
@@ -242,6 +262,10 @@ def write_task(package: SourcePackage, verdict: MutantVerdict, instruction: str)
     hidden.mkdir()
     for name, contents in package.hidden_tests.items():
         (hidden / name).write_text(contents)
+
+    # Open-source code keeps its licence and attribution beside the task, not in what the agent sees.
+    for notice in package.notice_files:
+        shutil.copy2(notice, task_dir / notice.name)
 
     solution = task_dir / "solution"
     solution.mkdir()
@@ -336,9 +360,13 @@ def generate(max_per_source: int, prove: bool, harder: bool = False, max_pairs_p
                      if first.sites[0]["line"] != second.sites[0]["line"]]
             pairs.sort(key=lambda pair: -sum(half.sites[0]["operator"] in STRUCTURAL_OPERATORS for half in pair))
             kept_pairs = 0
+            pairs_per_bug: dict[int, int] = {}  # site id -> kept pairs that use it
             for first, second in pairs:
                 if kept_pairs >= max_pairs_per_source:
                     break
+                site_ids = [first.sites[0]["id"], second.sites[0]["id"]]
+                if any(pairs_per_bug.get(site_id, 0) >= MAX_PAIRS_PER_BUG for site_id in site_ids):
+                    continue
                 verdict = judge_sites(package, first.sites + second.sites, mutate_tool, baseline,
                                       seen_sources, work_root)
                 if verdict.accepted and any(not set(half.fail_to_pass) & set(verdict.fail_to_pass)
@@ -350,6 +378,8 @@ def generate(max_per_source: int, prove: bool, harder: bool = False, max_pairs_p
                 if verdict.accepted:
                     kept_tasks.append(write_task(package, verdict, bug_report(package, verdict, [first, second])))
                     kept_pairs += 1
+                    for site_id in site_ids:
+                        pairs_per_bug[site_id] = pairs_per_bug.get(site_id, 0) + 1
                 else:
                     rejection_counts[f"pair_{verdict.reason}"] = rejection_counts.get(f"pair_{verdict.reason}", 0) + 1
 

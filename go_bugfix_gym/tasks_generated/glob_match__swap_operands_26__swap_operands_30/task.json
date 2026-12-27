@@ -1,0 +1,58 @@
+{
+  "task_id": "glob_match__swap_operands_26__swap_operands_30",
+  "instruction": "Bug report for the wildcard matcher:\n- Match(500000 x \"a\", \"*a*b*a*a*a*a*a*a*a*a*b*a\") and Match(\"\", \"**\") -> wrong result\n- MatchNoCase(\"HELLO\", \"hello\") and MatchNoCase(\"hello\", \"help\") -> MatchNoCase(\"HELLO\", \"hello\") = false, want true\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "match_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenNoCaseFoldsAsciiLetters",
+    "TestMaxDepth",
+    "TestNoCase"
+  ],
+  "pass_to_pass": [
+    "TestAllowable",
+    "TestHiddenAllowableRange",
+    "TestHiddenEmptyInputs",
+    "TestHiddenEscapedSuffixAfterStar",
+    "TestHiddenEscapedWildcardsAreLiteral",
+    "TestHiddenExactLiteral",
+    "TestHiddenIsPatternChecksEveryCharacter",
+    "TestHiddenLeadingStarWithSuffix",
+    "TestHiddenMatchLimitReportsAStop",
+    "TestHiddenQuestionMarkNeedsExactlyOneCharacter",
+    "TestHiddenQuestionMarkTakesAWholeRune",
+    "TestHiddenRepeatedStarsCollapse",
+    "TestHiddenStarBetweenLiterals",
+    "TestHiddenStarThenQuestionMark",
+    "TestHiddenTrailingStar",
+    "TestHiddenTwoStarsInOnePattern",
+    "TestIsPattern",
+    "TestLimit",
+    "TestLotsaStars",
+    "TestMatch",
+    "TestRandomInput",
+    "TestSuffix",
+    "TestWildcardMatch"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "glob_match",
+    "mutations": [
+      {
+        "operator": "swap_operands",
+        "site_id": 26,
+        "line": 70,
+        "original": "limit < max",
+        "replacement": "max < limit"
+      },
+      {
+        "operator": "swap_operands",
+        "site_id": 30,
+        "line": 85,
+        "original": "r >= 'A'",
+        "replacement": "'A' >= r"
+      }
+    ]
+  }
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -12,8 +13,9 @@ if __name__ == "__main__":
     # The editor's Run button runs this file as a plain script; tests only work under pytest.
     raise SystemExit(pytest.main([__file__, "-v"]))
 
-from go_bugfix_gym.factory.build_tasks import (GENERATED_TASKS, MutantVerdict, SourcePackage, apply_mutations,
-                                               bug_report, build_mutate_tool, failure_messages, prove_with_grader)
+from go_bugfix_gym.factory.build_tasks import (BUG_REPORTS, GENERATED_TASKS, OPEN_SOURCE_PACKAGES, MutantVerdict,
+                                               SourcePackage, apply_mutations, bug_report, build_mutate_tool,
+                                               failure_messages, prove_with_grader)
 from go_bugfix_gym.grader.grade import FAIL, PASS, grade
 
 SAMPLE_SOURCE = """package sample
@@ -172,6 +174,21 @@ def test_bug_report_gives_one_symptom_per_bug_and_names_no_file_or_test(tmp_path
     assert "Merge(nil) -> panics: index out of range" in instruction
     for leak in ["intervals.go", "_test", "TestHidden", "TestMerge"]:
         assert leak not in instruction
+
+
+OPEN_SOURCE = sorted(path for path in OPEN_SOURCE_PACKAGES.iterdir() if (path / "workspace").is_dir())
+
+
+@pytest.mark.parametrize("source_dir", OPEN_SOURCE, ids=[path.name for path in OPEN_SOURCE])
+def test_open_source_package_keeps_its_licence_and_has_a_report_for_every_test(source_dir):
+    assert (source_dir / "LICENSE").exists()
+    attribution = (source_dir / "ATTRIBUTION.md").read_text()
+    assert "https://github.com/" in attribution and re.search(r"Commit: [0-9a-f]{40}", attribution)
+    test_names = {name for test_file in [*source_dir.glob("workspace/*_test.go"), *source_dir.glob("hidden/*_test.go")]
+                  for name in re.findall(r"^func ((?:Test|Example)\w*)\(", test_file.read_text(), re.M)}
+    scenarios = json.loads(BUG_REPORTS.read_text())[source_dir.name]["scenarios"]
+    assert len(test_names) >= 8
+    assert test_names == set(scenarios), "every test needs a reproduction, and every reproduction a test"
 
 
 GENERATED = sorted(path for path in GENERATED_TASKS.glob("*") if (path / "task.json").exists())
