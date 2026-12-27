@@ -12,3 +12,4 @@ passed in full.
 | 5 | [grader audit: 17 labelled patches, two independent judges, precision 0.67 → 1.00, recall 0.86 → 1.00](go_bugfix_gym/audit/) | passed 5/5, 2026-12-13 (1 retry) |
 | 6 | [verifiers v1 environment (`vf-validate` 15/15 in Docker) + pass@k / pass^k metrics](environments/go_bugfix/) | passed 5/5, 2026-12-24 (0 retries) |
 | 7 | [baselines: any OpenAI-compatible model as a harness policy, policies × tasks × k samples, pass@1 / pass^k table, difficulty buckets](go_bugfix_gym/baselines/) | passed 5/5, 2026-12-28 (2 replacements) |
+| 8 | [Hub-ready `go-bugfix`: git-pinned dependency so the wheel installs alone, community-format README + scripted `outputs/`, drafted PR and `prime env push` command](environments/go_bugfix/PUBLISHING.md) | test: pending |
