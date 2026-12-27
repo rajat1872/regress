@@ -13,18 +13,24 @@ apply ONE mutation ──► run all tests (visible + hidden)
    │
    ├─ no test result?            → reject: does_not_compile
    ├─ timed out?                 → reject: hangs
+   ├─ some test has no result?   → reject: tests_did_not_run    (a panic killed the test binary)
    ├─ every test still passes?   → reject: no_test_catches_it   (a no-op would score 1.0)
    ├─ >60% of tests fail?        → reject: too_broad            (trivial to locate)
    ├─ same source as a kept one? → reject: duplicate
    ▼
+(--harder) pair two kept mutants on different lines, same checks, plus:
+   ├─ one changes the code the other targets? → reject: overlapping_sites
+   ├─ a bug's own failures all vanish?        → reject: masks_a_bug
+   ▼
 write task: workspace (mutant + visible tests), hidden/, solution/ (original file),
-            task.json with fail_to_pass / pass_to_pass LABELLED BY RUNNING THEM
+            task.json with fail_to_pass / pass_to_pass LABELLED BY RUNNING THEM,
+            instruction = behavioural bug report (input -> wrong output), no file or test names
    │
    ▼
 prove with the real grader: oracle must PASS, doing nothing must FAIL
 ```
 
-## The five mutation operators (`mutate/main.go`)
+## The mutation operators (`mutate/main.go`)
 
 | operator | change | the human slip it imitates |
 |---|---|---|
@@ -33,6 +39,11 @@ prove with the real grader: oracle must PASS, doing nothing must FAIL
 | `negate_condition` | `if x` → `if !(x)` | inverted check |
 | `off_by_one` | integer literal `n` → `n+1` | wrong constant |
 | `delete_call` | drop a statement that is just a call | forgotten step (e.g. `MoveToFront`) |
+| `drop_early_return` | delete the `return` / `continue` / `break` that ends an `if` body (the body keeps its other statements), or a whole guard clause `if cond { return }` | missing early exit: the case falls through into the main path |
+| `swap_operands` | `a - b` → `b - a`, `a < b` → `b < a` (for `-`, `/`, `%`, `<`, `<=`, `>`, `>=`) | arguments in the wrong order |
+
+The last two change structure, not one token. A deleted statement leaves no blank
+line behind, since that would point straight at the bug.
 
 Sites are numbered in a fixed walk of the syntax tree, so `apply <file> 3` is
 reproducible.
@@ -45,7 +56,62 @@ python -m go_bugfix_gym.factory.build_tasks --audit
 
 # generate tasks into go_bugfix_gym/tasks_generated/ and prove each with the grader
 python -m go_bugfix_gym.factory.build_tasks --max-per-source 6
+
+# harder batch: only structural single bugs and 2-bug composites
+python -m go_bugfix_gym.factory.build_tasks --harder --max-per-source 2 --max-pairs-per-source 4
 ```
+
+## Harder tasks (`--harder`)
+
+The first 12 generated tasks were too easy (Nemotron pass@1 0.83, see
+[FAILURE_ANALYSIS.md](../baselines/results/FAILURE_ANALYSIS.md)). Three changes:
+
+1. **The instruction is a bug report, not a pointer.** It used to name the file
+   and paraphrase the failing test names. Now it gives the input and the wrong
+   output: a hand-written reproduction per test ([`bug_reports.json`](bug_reports.json))
+   plus the failing test's own message, read from `go test -json`. One symptom per
+   injected bug; `bug_report()` asserts no file or test name is in the text.
+2. **Two bugs per task.** Two mutants that each pass QA alone are applied together
+   (highest site id first, so the lower id still points at the same code). Because
+   each half fails tests on its own, fixing one still leaves hidden tests failing.
+   A pair is dropped if one bug hides all of the other's failures, since its bug
+   report could not show that bug.
+3. **Structural bug classes**: `drop_early_return` and `swap_operands` above.
+
+Example, `merge_intervals__drop_early_return_0__flip_comparison_14` (guard clause
+deleted, and `<=` turned into `<`):
+
+```
+Bug report for Merge:
+- Merge(nil) -> panics: runtime error: index out of range [0] with length 0
+- Merge([{50 60} {0 50} {61 70}]) -> Merge = [{0 50} {50 60} {61 70}], want [{0 60} {61 70}]
+Find and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.
+```
+
+Real run (41 sites across the 3 packages, then 16 pairs tried):
+
+```
+kept 10 tasks; rejected: {"does_not_compile": 2, "kept_only_for_pairs": 8, "no_test_catches_it": 4,
+  "pair_masks_a_bug": 4, "pair_no_test_catches_it": 1, "pair_too_broad": 5, "tests_did_not_run": 7, "too_broad": 16}
+proving every kept task with the real grader (oracle must PASS, no-op must FAIL):  10/10 ok
+```
+
+| task | bugs |
+|---|---|
+| `lru_cache__drop_early_return_5` | `Put` on an existing key no longer returns, so the key is inserted twice |
+| `lru_cache__delete_call_1__drop_early_return_5` | that, plus `Get` no longer refreshes recency |
+| `lru_cache__delete_call_1__delete_call_6` | neither `Get` nor `Put` refreshes recency |
+| `lru_cache__delete_call_6__delete_call_10` | `Put` update does not refresh recency; eviction does not unlink the node |
+| `merge_intervals__drop_early_return_0` | empty-input guard deleted |
+| `merge_intervals__drop_early_return_0__flip_comparison_14` | guard deleted; touching slots not merged |
+| `merge_intervals__off_by_one_4__flip_comparison_14` | guard checks `== 1`; touching slots not merged |
+| `merge_intervals__off_by_one_8__flip_comparison_14` | loop skips the second slot; touching slots not merged |
+| `token_bucket__swap_operands_4` | `1 >= tokens` instead of `tokens >= 1` |
+| `token_bucket__swap_operands_9` | capacity clamp inverted |
+
+Site ids now count the two new operators, so ids of the first 12 tasks'
+`generated_from` no longer match `mutate list`. Those tasks were left as they were
+(their instructions still name the file), so the Day 8 baseline stays comparable.
 
 ## Real output
 
@@ -111,13 +177,14 @@ proving every kept task with the real grader (oracle must PASS, no-op must FAIL)
 
 ## Known limits (v0)
 
-- **Template issue text.** The instruction is built from failing test names
-  (`humanize()`). SWE-smith found fixed templates train worse than
-  LM-written issues, and test names can hint at the fix. An LM-written issue
-  step is a later upgrade.
+- **Template issue text.** The bug report is built from a hand-written
+  reproduction per test plus the test's message. SWE-smith found fixed
+  templates train worse than LM-written issues; an LM-written issue step is a
+  later upgrade.
 - **Only 3 source packages**, so 12 tasks. The factory is general; it needs
   more correct code with good tests to feed it.
-- **Single-mutation bugs only.** SWE-smith's "combine" strategy (2+ bugs per
-  task) would make harder tasks.
+- **At most two bugs per task**, and only within one file. With 5-6 tests per
+  package and `MAX_BREADTH` 0.6, most pairs and most token_bucket mutants are
+  rejected as too broad; more tests per package would let more through.
 - `too_broad` at 60% is a crude difficulty filter. Day 21 replaces it with
   solve rates measured on real models.

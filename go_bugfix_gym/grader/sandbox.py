@@ -83,7 +83,7 @@ def run_go_tests_in_container(module_dir: Path, cache_dir: Path, timeout_seconds
                                                           f"{tail(output, max_lines=3)}")
         if _was_oom_killed(docker_binary, container_name):
             return GoTestRun({}, f"killed: went over the {memory_ceiling} memory ceiling\n" + tail(output))
-        return GoTestRun(parse_go_test_json(output), tail(output))
+        return GoTestRun(parse_go_test_json(output), tail(output), output=output)
     finally:
         # Removes the container whatever happened, and kills it if it's still running.
         subprocess.run([docker_binary, "rm", "-f", container_name], capture_output=True)
