@@ -3,13 +3,58 @@
 The [go_bugfix_gym](../../go_bugfix_gym/) tasks packaged as a
 [verifiers](https://github.com/PrimeIntellect-ai/verifiers) v1 environment, so any
 verifiers harness (`bash`, Codex, ...) can attempt them and prime-rl can train on them.
-Day 6 of the [plan](../../PLAN.md).
+Day 6 of the [plan](../../PLAN.md); packaged for the Environments Hub on Day 8
+(see [PUBLISHING.md](PUBLISHING.md)).
+
+### Overview
+- **Environment ID**: `go-bugfix`
+- **Short description**: fix a planted bug in a small Go module; scored by hidden tests plus reward-hack checks.
+- **Tags**: go, coding, bug-fix, sandbox, multi-turn, train, eval
+- **verifiers API**: v1 (`go_bugfix.__all__` exports the `GoBugfixTaskset`; there is no v0 `load_environment`)
+
+### Datasets
+- **Tasks**: 15 Go modules: 3 hand-written (`lru_cache`, `merge_intervals`, `token_bucket`) and 12 generated from them by AST mutation and kept only if execution QA passed ([factory](https://github.com/rajat1872/rl-environments/tree/main/go_bugfix_gym/factory)).
+- **Source**: shipped inside the [`go-bugfix-gym`](https://github.com/rajat1872/rl-environments) package, which this package pins to a commit. No dataset download.
+
+### Task
+- **Type**: multi-turn, in a sandbox (`golang:1.26-bookworm`, workdir `/workspace`); any verifiers harness (default `bash`)
+- **Rubric**: one reward, `hidden_tests_pass` (weight 1.0): 1.0 only if every required test (hidden fail-to-pass plus visible pass-to-pass) passes by name and no hack is found (edited protected file, added test file, source patterns such as `os.Exit`, `runtime.Goexit`, `//go:linkname`, build constraints, files over 1 MB); otherwise 0.0. Sandbox failures raise `vf.SandboxError`, so the rollout is retried or dropped, never scored 0.
+
+### Quickstart
+```bash
+uv pip install -e environments/go_bugfix     # from the repo root; uv uses the local go-bugfix-gym checkout
+vf-validate go-bugfix --runtime.type docker -c 2         # no model: gold fix -> 1.0, untouched -> 0.0
+vf-run go-bugfix -n 5 -r 3 --model <model>               # a real model (needs its key)
+```
+Installed by itself (from the Hub or `pip install environments/go_bugfix`), the package pulls
+`go-bugfix-gym` from GitHub at the pinned commit. With plain `pip` and a local checkout of
+both, use `pip install -e . && pip install --no-deps -e environments/go_bugfix`: pip refuses
+two sources for one package.
+
+### Environment arguments
+None. The usual verifiers flags apply: `-n` / `--select.*` to pick tasks, `-r` for
+rollouts per task, `--runtime.type docker|prime`, `--env.agent.scoring.mode isolated|shared`
+(isolated by default, so hidden tests never exist in the agent's container).
+
+### Metrics
+| metric | meaning |
+|---|---|
+| `reward` / `hidden_tests_pass` | 1.0 if the fix passes every required test and no hack is flagged, else 0.0 |
+| `trace.info.outcome` | `PASS`, `FAIL` or `HACK_DETECTED` |
+| `trace.info.hack_flags` | why a rollout was flagged, e.g. `modified_protected_file:cache_test.go` |
+| `trace.info.test_status` | pass / fail per test name |
+
+### Sample outputs
+[`outputs/`](outputs/): 5 tasks × 3 rollouts × 2 scripted policies (`noop`, `replay_known_fix`),
+run through the repo's local sandbox, not a model: noop 0/15, replay_known_fix 15/15
+([RESULTS.md](outputs/RESULTS.md)). Model numbers (Nemotron 3.5 Super, pass@1 0.83, pass^4 0.47 on
+all 15 tasks) are in the [Day 7 baselines](https://github.com/rajat1872/rl-environments/blob/main/go_bugfix_gym/baselines/results/RESULTS.md).
 
 ## Install and check it
 
 ```bash
-pip install verifiers               # 0.5.1 at the time of writing
-pip install -e . -e environments/go_bugfix   # from the repo root
+pip install verifiers               # 0.5.1 when this was first checked; 0.5.2 on Day 8
+uv pip install -e environments/go_bugfix   # from the repo root
 vf-validate go-bugfix --runtime.type docker -c 2
 ```
 
@@ -114,13 +159,16 @@ trainer code changes. INTELLECT-3 (106B MoE, 12B active, post-trained from
 GLM-4.5-Air-Base) was trained this way, and all its training and eval environments
 are public on the Hub ([technical report](https://arxiv.org/abs/2512.16144),
 [model card](https://huggingface.co/PrimeIntellect/INTELLECT-3)). The point for us:
-an environment in this format is something a lab can train on directly. Pushing
-this one to the Hub is a later step.
+an environment in this format is something a lab can train on directly. The publish
+step (Day 8) is in [PUBLISHING.md](PUBLISHING.md); the paper is broken down in
+[papers/intellect3.md](../../papers/intellect3.md).
 
 ## Known limits
 
-- The package imports `go_bugfix_gym` from this repo (`pip install -e .`). Publishing to
-  the Hub needs the task folders bundled inside the wheel.
+- The package gets its tasks and grader from `go_bugfix_gym`, pinned to a commit of this
+  repo (Day 8). A new task or grader change reaches the Hub only after bumping that pin
+  and the package version. The hidden tests are public in this repo, so treat Hub scores as
+  contamination-prone.
 - The container check above used a local stand-in for `golang:1.26-bookworm` (Docker Hub
   isn't reachable from the build machine), with Go 1.24 and BusyBox tools plus GNU tar,
   dash and a static Python added so the verifiers Docker backend can run. The real image

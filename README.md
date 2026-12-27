@@ -19,7 +19,7 @@ Everything here is built and tested against that.
 - [`PLAN.md`](PLAN.md): the 30-day build plan
 - [`PROGRESS.md`](PROGRESS.md): what has shipped and been reviewed
 - [`papers/`](papers/): a plain-English breakdown of each landmark paper in the plan
-- [`environments/`](environments/): environments packaged for verifiers (`pip install -e . -e environments/<name>`)
+- [`environments/`](environments/): environments packaged for verifiers (`uv pip install -e environments/<name>`)
 
 ## Tests
 

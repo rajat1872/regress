@@ -7,3 +7,5 @@ trajectories/
 .openrouter-pkce
 .env
 .claude/
+!environments/*/outputs/trajectories/
+dist/
