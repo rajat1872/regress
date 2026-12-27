@@ -81,8 +81,14 @@ class ActionParseError(Exception):
 
 def parse_action(model_output: str) -> ParsedAction:
     thought_match = re.search(r"^Thought:(.*?)(?=^Action:|\Z)", model_output, re.MULTILINE | re.DOTALL)
+    # Name the exact mistake: a vague error made models repeat the same bad turn until the budget ran out.
+    action_lines = re.findall(r"^Action:.*$", model_output, re.MULTILINE)
+    if len(action_lines) > 1:
+        raise ActionParseError(f"one tool call per turn, but this reply has {len(action_lines)} 'Action:' lines")
     action_match = re.search(r"^Action:\s*(\S+)\s*$", model_output, re.MULTILINE)
     if action_match is None:
+        if action_lines:
+            raise ActionParseError("put only the tool name after 'Action:'; its arguments go on their own 'Args:' line")
         raise ActionParseError("no 'Action: <tool>' line found")
 
     tool = action_match.group(1)

@@ -1,6 +1,7 @@
 """Baselines: difficulty buckets, the report, and a model policy talking to a fake chat API."""
 
 import json
+import random
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -11,8 +12,9 @@ if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
 
 from go_bugfix_gym.baselines.chat_model_policy import ChatModelPolicy, ModelCallError
-from go_bugfix_gym.baselines.run_baselines import build_report, difficulty_bucket, read_rows, render_markdown, run
-from go_bugfix_gym.harness.policies import ReplayKnownFixPolicy
+from go_bugfix_gym.baselines.run_baselines import (build_report, difficulty_bucket, make_baseline_policy, read_rows,
+                                                   render_markdown, run)
+from go_bugfix_gym.harness.policies import NoOpPolicy, ReplayKnownFixPolicy
 from go_bugfix_gym.harness.run_episode import find_task
 from go_bugfix_gym.harness.trajectory import run_episode
 
@@ -60,15 +62,16 @@ def test_report_without_model_rows_says_so():
 class FakeChatServer:
     """Answers /chat/completions from a script, or with an HTTP error, and records every request."""
 
-    def __init__(self, replies=None, status=200):
-        self.replies, self.status, self.requests = list(replies or []), status, []
+    def __init__(self, replies=None, status=200, failures=None):
+        # failures=None: every request gets `status`; failures=n: only the first n do, then replies.
+        self.replies, self.status, self.failures, self.requests = list(replies or []), status, failures, []
         server = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 server.requests.append({"path": self.path, "auth": self.headers.get("Authorization"), "body": body})
-                if server.status != 200:
+                if server.status != 200 and (server.failures is None or len(server.requests) <= server.failures):
                     self.send_response(server.status)
                     self.end_headers()
                     return
@@ -96,12 +99,13 @@ def test_model_policy_drives_a_real_episode_to_pass(tmp_path):
     # The "model" replies with the known-fix script, so the whole path is real except the model.
     server = FakeChatServer(replies=ReplayKnownFixPolicy(task_dir).script)
     try:
-        policy = ChatModelPolicy("fake-model", server.base_url, "test-key")
+        # A slash in the id, like every OpenRouter model, must not break the trajectory file name.
+        policy = ChatModelPolicy("vendor/fake-model", server.base_url, "test-key")
         summary = run_episode(task_dir, policy, tmp_path)
     finally:
         server.close()
 
-    assert summary.reward == 1.0 and summary.policy == "model:fake-model"
+    assert summary.reward == 1.0 and summary.policy == "model:vendor/fake-model"
     first, last = server.requests[0], server.requests[-1]
     assert first["path"] == "/v1/chat/completions" and first["auth"] == "Bearer test-key"
     assert first["body"]["messages"][0]["role"] == "system"
@@ -131,3 +135,51 @@ def test_run_resumes_instead_of_repeating(tmp_path):
     first = run(["noop"], [find_task("lru_cache")], 1, out_path)
     second = run(["noop"], [find_task("lru_cache")], 1, out_path)
     assert len(first) == 1 and second == [] and len(read_rows(out_path)) == 1
+
+
+def test_model_policy_uses_the_saved_openrouter_key_unless_baseline_vars_are_set(tmp_path):
+    key_file = tmp_path / ".env"
+    key_file.write_text("OTHER=1\nOPENROUTER_API_KEY=saved-key\n")
+    rng = random.Random(0)
+
+    policy = make_baseline_policy("model:z-ai/m:free", tmp_path, rng, environment={}, key_files=[key_file])
+    assert (policy.model, policy.endpoint, policy.api_key) == (
+        "z-ai/m:free", "https://openrouter.ai/api/v1/chat/completions", "saved-key")
+
+    # Explicit BASELINE_* still wins, so Ollama and other providers keep working.
+    local = {"BASELINE_BASE_URL": "http://localhost:11434/v1", "BASELINE_API_KEY": "x"}
+    policy = make_baseline_policy("model:m", tmp_path, rng, environment=local, key_files=[key_file])
+    assert policy.endpoint == "http://localhost:11434/v1/chat/completions"
+
+    with pytest.raises(SystemExit):
+        make_baseline_policy("model:m", tmp_path, rng, environment={}, key_files=[tmp_path / "missing"])
+
+
+def test_rate_limits_are_waited_out_when_patience_is_set():
+    server = FakeChatServer(replies=["Thought: t\nAction: submit\nArgs: {}"], status=429, failures=3)
+    sleeps = []
+    try:
+        policy = ChatModelPolicy("m", server.base_url, "k", max_retries=0, rate_limit_patience_seconds=1200,
+                                 sleep=sleeps.append)
+        reply = policy.act("observation")
+    finally:
+        server.close()
+    assert reply.endswith("Args: {}") and len(server.requests) == 4 and sleeps == [60, 120, 240]
+
+
+def test_an_api_error_stops_the_pass_and_the_next_pass_retries_it(tmp_path):
+    server = FakeChatServer(status=503)
+    tasks = [find_task("lru_cache"), find_task("merge_intervals")]
+    out_path = tmp_path / "rollouts.jsonl"
+    try:
+        first = run(["model:m"], tasks, 1, out_path,
+                    make_policy=lambda spec, task_dir, rng: ChatModelPolicy("m", server.base_url, "k", max_retries=0))
+    finally:
+        server.close()
+    # One failure stops the pass, so a dead provider costs one request, not one per rollout.
+    assert [row["outcome"] for row in first] == ["MODEL_ERROR"] and len(server.requests) == 1
+
+    run(["model:m"], tasks, 1, out_path, make_policy=lambda spec, task_dir, rng: NoOpPolicy())
+    # The failed rollout was redone and its newer row replaces the MODEL_ERROR one.
+    assert [(row["task_id"], row["outcome"]) for row in read_rows(out_path)] == [
+        ("lru_cache", "FAIL"), ("merge_intervals", "FAIL")]

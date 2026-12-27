@@ -10,7 +10,8 @@ Policies (one --policies entry each):
   noop, wandering, replay_known_fix   scripted plumbing references (no model)
   coin_flip:<p>                        scripted, succeeds with probability p
   model:<name>                         a real model via any OpenAI-compatible API;
-                                       reads BASELINE_BASE_URL and BASELINE_API_KEY
+                                       reads BASELINE_BASE_URL and BASELINE_API_KEY, else
+                                       the OpenRouter key scripts/openrouter.py saved in .env
 
     # run (appends to the file and skips rollouts already in it, so a long run can resume)
     python -m go_bugfix_gym.baselines.run_baselines run --policies noop coin_flip:0.5 --samples 4 \\
@@ -23,6 +24,7 @@ Policies (one --policies entry each):
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import random
@@ -39,11 +41,25 @@ from go_bugfix_gym.metrics.pass_at_k import summarize
 from .chat_model_policy import ChatModelPolicy, ModelCallError
 
 SCRIPTED_POLICIES = {"noop", "wandering", "replay_known_fix"}
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+# Where scripts/openrouter.py saves the key (both git-ignored).
+KEY_FILES = [Path(__file__).resolve().parents[2] / name for name in (".env", ".env.local")]
 
 
 # ---------------------------------------------------------------- policies
 
-def make_baseline_policy(spec: str, task_dir: Path, rng: random.Random, environment=os.environ):
+def openrouter_key(environment, key_files=KEY_FILES) -> str | None:
+    if environment.get("OPENROUTER_API_KEY"):
+        return environment["OPENROUTER_API_KEY"]
+    for path in key_files:
+        for line in path.read_text().splitlines() if path.exists() else []:
+            if line.startswith("OPENROUTER_API_KEY="):
+                return line.split("=", 1)[1].strip().strip("'\"")
+    return None
+
+
+def make_baseline_policy(spec: str, task_dir: Path, rng: random.Random, environment=os.environ,
+                         key_files=KEY_FILES, rate_limit_patience_seconds: float = 0.0):
     """Turn one --policies entry into a fresh policy for one episode (fresh chat history too)."""
     if spec == "noop":
         return NoOpPolicy()
@@ -54,10 +70,19 @@ def make_baseline_policy(spec: str, task_dir: Path, rng: random.Random, environm
     if spec.startswith("coin_flip:"):
         return CoinFlipPolicy(task_dir, float(spec.split(":", 1)[1]), rng)
     if spec.startswith("model:"):
-        missing = [name for name in ("BASELINE_BASE_URL", "BASELINE_API_KEY") if not environment.get(name)]
-        if missing:
-            raise SystemExit(f"{spec} needs {', '.join(missing)} set in the environment")
-        return ChatModelPolicy(spec.split(":", 1)[1], environment["BASELINE_BASE_URL"], environment["BASELINE_API_KEY"])
+        model = spec.split(":", 1)[1]
+        if environment.get("BASELINE_BASE_URL") or environment.get("BASELINE_API_KEY"):
+            missing = [name for name in ("BASELINE_BASE_URL", "BASELINE_API_KEY") if not environment.get(name)]
+            if missing:
+                raise SystemExit(f"{spec} needs {', '.join(missing)} set in the environment")
+            return ChatModelPolicy(model, environment["BASELINE_BASE_URL"], environment["BASELINE_API_KEY"],
+                                   rate_limit_patience_seconds=rate_limit_patience_seconds)
+        api_key = openrouter_key(environment, key_files)
+        if not api_key:
+            raise SystemExit(f"{spec} needs BASELINE_BASE_URL and BASELINE_API_KEY, or an OpenRouter key "
+                             "(python scripts/openrouter.py start)")
+        return ChatModelPolicy(model, OPENROUTER_BASE_URL, api_key,
+                               rate_limit_patience_seconds=rate_limit_patience_seconds)
     raise SystemExit(f"unknown policy {spec!r}")
 
 
@@ -67,7 +92,8 @@ def run(policy_specs: list[str], task_dirs: list[Path], samples: int, out_path: 
         max_steps: int = DEFAULT_MAX_STEPS, seed: int = 0, make_policy=make_baseline_policy) -> list[dict]:
     """Run every (policy, task, sample) not already in out_path and append one row per rollout."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    done = {(row["policy"], row["task_id"], row["sample"]) for row in read_rows(out_path)}
+    done = {(row["policy"], row["task_id"], row["sample"]) for row in read_rows(out_path)
+            if row.get("outcome") != "MODEL_ERROR"}
     rng = random.Random(seed)
     new_rows = []
     with tempfile.TemporaryDirectory(prefix="baselines_") as trajectory_root, out_path.open("a") as out_file:
@@ -93,13 +119,18 @@ def run(policy_specs: list[str], task_dirs: list[Path], samples: int, out_path: 
                     new_rows.append(row)
                     reward_text = "None" if row["reward"] is None else f"{row['reward']:.1f}"
                     print(f"{spec:28} {task_id:40} sample {sample_index}  {row['outcome']:14} {reward_text:>5}", flush=True)
+                    if row["outcome"] == "MODEL_ERROR":
+                        # A down provider fails every call; stop so one pass costs one request, not one per rollout.
+                        return new_rows
     return new_rows
 
 
 def read_rows(path: Path) -> list[dict]:
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    # A retried rollout appends a new row; the latest one is its result.
+    return list({(row["policy"], row["task_id"], row["sample"]): row for row in rows}.values())
 
 
 # ---------------------------------------------------------------- difficulty
@@ -219,6 +250,8 @@ def main() -> None:
     run_parser.add_argument("--out", type=Path, required=True)
     run_parser.add_argument("--max-steps", type=int, default=DEFAULT_MAX_STEPS)
     run_parser.add_argument("--seed", type=int, default=0)
+    run_parser.add_argument("--rate-limit-patience-hours", type=float, default=0.0,
+                            help="on HTTP 429, wait (1 min, doubling to 10) up to this long instead of failing")
 
     report_parser = commands.add_parser("report")
     report_parser.add_argument("results", type=Path)
@@ -227,8 +260,11 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "run":
         task_dirs = [find_task(task_id) for task_id in args.tasks] if args.tasks else all_tasks()
-        run(args.policies, task_dirs, args.samples, args.out, args.max_steps, args.seed)
-        return
+        make_policy = functools.partial(make_baseline_policy,
+                                        rate_limit_patience_seconds=args.rate_limit_patience_hours * 3600)
+        rows = run(args.policies, task_dirs, args.samples, args.out, args.max_steps, args.seed, make_policy)
+        # Exit 3 tells a wrapper loop that an API error stopped this pass and it should run again later.
+        raise SystemExit(3 if any(row["outcome"] == "MODEL_ERROR" for row in rows) else 0)
     markdown = render_markdown(build_report(read_rows(args.results)))
     print(markdown)
     if args.markdown:

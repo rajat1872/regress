@@ -29,6 +29,9 @@ SYSTEM_PROMPT = (
 )
 
 RETRYABLE_STATUS_CODES = {408, 409, 429, 500, 502, 503, 504}
+# shortcut: blind backoff, not the provider's reset time; read X-RateLimit-Reset if polls start eating quota.
+RATE_LIMIT_FIRST_PAUSE_SECONDS = 60
+RATE_LIMIT_MAX_PAUSE_SECONDS = 600
 
 
 class ModelCallError(Exception):
@@ -38,7 +41,7 @@ class ModelCallError(Exception):
 class ChatModelPolicy:
     def __init__(self, model: str, base_url: str, api_key: str, temperature: float = 1.0,
                  max_output_tokens: int = 4096, timeout_seconds: float = 180.0,
-                 max_retries: int = 3, sleep=time.sleep):
+                 max_retries: int = 3, rate_limit_patience_seconds: float = 0.0, sleep=time.sleep):
         self.name = f"model:{model}"
         self.model = model
         self.endpoint = base_url.rstrip("/") + "/chat/completions"
@@ -47,6 +50,7 @@ class ChatModelPolicy:
         self.max_output_tokens = max_output_tokens
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
+        self.rate_limit_patience_seconds = rate_limit_patience_seconds
         self.sleep = sleep
         # shortcut: the full history is resent every turn; at 20 steps that fits any modern context window.
         self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -70,14 +74,22 @@ class ChatModelPolicy:
         })
 
         # Retry only what can succeed on a second try (rate limits, 5xx, timeouts), with backoff.
-        last_error = ""
-        for attempt in range(self.max_retries + 1):
+        last_error, attempt, waited, pause = "", 0, 0.0, RATE_LIMIT_FIRST_PAUSE_SECONDS
+        while True:
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
                     payload = json.load(response)
                 return payload["choices"][0]["message"]["content"] or ""
             except urllib.error.HTTPError as error:
                 last_error = f"HTTP {error.code}"
+                if error.code == 429 and waited < self.rate_limit_patience_seconds:
+                    # Free tiers run dry for hours; waiting keeps the episode instead of losing it.
+                    # Upstream 429s clear in a minute; daily caps take hours, so the pause doubles up to 10 min.
+                    wait = min(pause, self.rate_limit_patience_seconds - waited)
+                    self.sleep(wait)
+                    waited += wait
+                    pause = min(pause * 2, RATE_LIMIT_MAX_PAUSE_SECONDS)
+                    continue
                 if error.code not in RETRYABLE_STATUS_CODES:
                     break
             except (urllib.error.URLError, TimeoutError) as error:
@@ -85,6 +97,8 @@ class ChatModelPolicy:
             except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
                 last_error = f"unexpected response shape: {error!r}"
                 break
-            if attempt < self.max_retries:
-                self.sleep(2 ** attempt)
+            if attempt >= self.max_retries:
+                break
+            self.sleep(2 ** attempt)
+            attempt += 1
         raise ModelCallError(f"{self.model}: {last_error}")

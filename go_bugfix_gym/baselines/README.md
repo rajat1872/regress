@@ -22,21 +22,35 @@ harness and grader, then one table.
 | [`results/rollouts.jsonl`](results/rollouts.jsonl) | one line per rollout: policy, task, sample, outcome, reward, steps |
 | [`results/RESULTS.md`](results/RESULTS.md) | the generated table |
 
-## Run it with real models (on your machine, your key stays in your shell)
+## Run it with real models
+
+`python scripts/openrouter.py start`, sign in, then `finish <code>` saves an OpenRouter key to
+the git-ignored `.env` without printing it. `model:` policies use that key unless
+`BASELINE_BASE_URL` and `BASELINE_API_KEY` are set (set those for another provider, or
+`http://localhost:11434/v1` for Ollama). `GO_BUGFIX_SANDBOX=docker` runs the model's Go code in
+a container instead of on your machine.
 
 ```bash
-export BASELINE_BASE_URL=https://openrouter.ai/api/v1     # or http://localhost:11434/v1 for Ollama
-export BASELINE_API_KEY=...                                # never committed, never in a file
-python -m go_bugfix_gym.baselines.run_baselines run \
+GO_BUGFIX_SANDBOX=docker python -m go_bugfix_gym.baselines.run_baselines run \
     --policies model:<model-id-1> model:<model-id-2> model:<model-id-3> \
     --samples 4 --out go_bugfix_gym/baselines/results/rollouts.jsonl
 python -m go_bugfix_gym.baselines.run_baselines report go_bugfix_gym/baselines/results/rollouts.jsonl \
     --markdown go_bugfix_gym/baselines/results/RESULTS.md
 ```
 
-Use any model ids your provider lists. The run appends and skips rollouts already in the
-file, so if the API rate-limits you halfway, rerun the same command and it carries on.
-15 tasks × 4 samples × 3 models is 180 episodes of up to 20 turns each.
+Use any model ids your provider lists. The run appends and skips rollouts already graded in
+the file. An API failure stops the pass with exit code 3; rerun the same command and it
+redoes that rollout (the newer row replaces the `MODEL_ERROR` one) and carries on. On free
+tiers, `--rate-limit-patience-hours 12` waits out HTTP 429s (1 minute, doubling to 10) instead of
+failing. 15 tasks × 4 samples × 3 models is 180 episodes of up to 20 turns each.
+
+The `model:` rows in [RESULTS.md](results/RESULTS.md) ran with `--max-steps 30` (the scripted
+rows use the default 20). An earlier run of the same free model scored pass@1 0.383 and pass^4 0.133.
+Most of its failures were turns like `Action: write_file {...}`, with the arguments on the Action line,
+which the env answered with a misleading "no 'Action: <tool>' line found". The model repeated
+the same turn until the budget ran out, often after it had already found the fix. Once the parse
+errors named the exact mistake, pass@1 rose to 0.833; the extra 10 steps saved only 2 rollouts.
+An env bug can look like task difficulty. Read trajectories before trusting the difficulty buckets.
 
 ## Design decisions
 

@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 .venv/
 trajectories/
+.openrouter-pkce
+.env
+.claude/

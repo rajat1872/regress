@@ -33,7 +33,8 @@ def run_episode(task_dir: Path, policy, output_dir: Path, max_steps: int = DEFAU
     output_dir.mkdir(parents=True, exist_ok=True)
     with BugfixEnv(task_dir, max_steps=max_steps) as env:
         task_id = env.task["task_id"]
-        trajectory_path = output_dir / f"{task_id}__{policy.name}.jsonl"
+        # Model ids like "vendor/model" would otherwise point into a folder that doesn't exist.
+        trajectory_path = output_dir / f"{task_id}__{policy.name.replace('/', '_')}.jsonl"
         observation = env.reset()
 
         with trajectory_path.open("w") as trajectory_file:

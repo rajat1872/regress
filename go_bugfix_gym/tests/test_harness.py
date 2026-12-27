@@ -46,6 +46,8 @@ def test_write_file_content_survives_newlines_and_quotes():
 
 @pytest.mark.parametrize("bad_output, reason", [
     ("I think the bug is in Get.", "no 'Action"),
+    ('Thought: x\nAction: read_file {"path": "cache.go"}', "only the tool name"),
+    ("Thought: x\nAction: run_visible_tests\nThought: y\nAction: submit", "2 'Action:' lines"),
     ("Thought: x\nAction: delete_everything", "unknown tool"),
     ("Thought: x\nAction: read_file\nArgs: {path: cache.go}", "not valid JSON"),
     ("Thought: x\nAction: read_file\nArgs: [\"cache.go\"]", "JSON object"),
