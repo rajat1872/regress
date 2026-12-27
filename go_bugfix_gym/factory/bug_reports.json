@@ -1,0 +1,35 @@
+{
+  "_comment": "How a user would reproduce what each test checks, in plain words. The factory pairs one of these with the failing test's own message to write a behavioural bug report, so the instruction never names the file or the test.",
+  "lru_cache": {
+    "subject": "the LRU cache",
+    "scenarios": {
+      "TestPutThenGet": "New(2), Put(\"a\", 1), then Get(\"a\")",
+      "TestEvictsWhenFull": "New(1), Put(\"a\", 1), Put(\"b\", 2), then Get(\"a\") and Len()",
+      "TestHiddenGetRefreshesRecency": "New(2), Put(\"x\", 10), Put(\"y\", 20), Get(\"x\"), Put(\"z\", 30), then Get(\"y\") and Get(\"x\")",
+      "TestHiddenMixedAccessPattern": "New(3), Put k1=0, k2=1, k3=2, Get(\"k1\"), Put(\"k2\", 99), Put(\"k4\", 4), then Get every key",
+      "TestHiddenLargerCapacity": "New(5), Put a, b, c, d, e, Get(\"a\"), Put(\"f\", 0), then Get(\"a\") and Get(\"b\")"
+    }
+  },
+  "merge_intervals": {
+    "subject": "Merge",
+    "scenarios": {
+      "TestMergeSortedOverlaps": "Merge([{60 120} {90 150} {200 210}])",
+      "TestMergeEmpty": "Merge(nil)",
+      "TestHiddenUnsortedInput": "Merge([{300 330} {10 20} {15 40} {320 400}])",
+      "TestHiddenTouchingSlots": "Merge([{50 60} {0 50} {61 70}])",
+      "TestHiddenInputNotMutated": "input := [{5 6} {1 2}], Merge(input), then look at input",
+      "TestHiddenNestedSlots": "Merge([{2 3} {1 10} {20 25}])"
+    }
+  },
+  "token_bucket": {
+    "subject": "the rate limiter",
+    "scenarios": {
+      "TestBurstUpToCapacity": "New(3, 1 token/s, start), then 4 calls to Allow(start)",
+      "TestRefillAfterWholeSeconds": "New(1, 1 token/s, start), Allow(start), then Allow(start + 2s)",
+      "TestHiddenSubSecondRefill": "New(1, 2 tokens/s, start), Allow(start), then Allow every 500ms for 5s",
+      "TestHiddenFractionalTokensAccumulate": "New(1, 1 token/s, start), Allow(start), then Allow at +300ms, +600ms, +900ms and +1200ms",
+      "TestHiddenCapAfterIdle": "New(2, 5 tokens/s, start), then 5 calls to Allow(start + 1h)",
+      "TestHiddenEighthSecondGaps": "New(1, 8 tokens/s, start), Allow(start), then Allow every 125ms for 1s"
+    }
+  }
+}

@@ -120,6 +120,7 @@ class GoTestRun:
     status_by_test: dict[str, str]
     detail: str
     infra_error: str = ""
+    output: str = ""  # full `go test -json` output, for tools that need per-test failure messages
 
 
 def run_go_tests(module_dir: Path, scratch_root: Path, timeout_seconds: int) -> GoTestRun:
@@ -164,7 +165,7 @@ def run_go_tests(module_dir: Path, scratch_root: Path, timeout_seconds: int) -> 
         process.communicate()
         return GoTestRun({}, f"timed out after {timeout_seconds}s; process group killed")
 
-    return GoTestRun(parse_go_test_json(output), tail(output))
+    return GoTestRun(parse_go_test_json(output), tail(output), output=output)
 
 
 def parse_go_test_json(output: str) -> dict[str, str]:

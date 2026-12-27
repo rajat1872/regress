@@ -1,0 +1,37 @@
+{
+  "task_id": "lru_cache__delete_call_1__delete_call_6",
+  "instruction": "Bug report for the LRU cache:\n- New(3), Put k1=0, k2=1, k3=2, Get(\"k1\"), Put(\"k2\", 99), Put(\"k4\", 4), then Get every key -> k3 should be evicted\n- New(2), Put(\"x\", 10), Put(\"y\", 20), Get(\"x\"), Put(\"z\", 30), then Get(\"y\") and Get(\"x\") -> y should be evicted: it was least recently used\nFind and fix the cause. The doc comments describe the intended behaviour. Do not change the public API.",
+  "protected_paths": [
+    "cache_test.go",
+    "go.mod"
+  ],
+  "fail_to_pass": [
+    "TestHiddenGetRefreshesRecency",
+    "TestHiddenLargerCapacity",
+    "TestHiddenMixedAccessPattern"
+  ],
+  "pass_to_pass": [
+    "TestEvictsWhenFull",
+    "TestPutThenGet"
+  ],
+  "timeout_seconds": 60,
+  "generated_from": {
+    "source": "lru_cache",
+    "mutations": [
+      {
+        "operator": "delete_call",
+        "site_id": 1,
+        "line": 36,
+        "original": "call statement",
+        "replacement": "(deleted)"
+      },
+      {
+        "operator": "delete_call",
+        "site_id": 6,
+        "line": 46,
+        "original": "call statement",
+        "replacement": "(deleted)"
+      }
+    ]
+  }
+}
