@@ -6,7 +6,7 @@ verified tasks automatically, the "procedural" strategy from
 [SWE-smith](../../papers/swe_smith.md).
 
 ```
-correct package (hand-written task + oracle fix)
+correct package (hand-written task + oracle fix, or an open-source package in sources/)
    │  mutate list: every place a bug can go
    ▼
 apply ONE mutation ──► run all tests (visible + hidden)
@@ -113,6 +113,48 @@ Site ids now count the two new operators, so ids of the first 12 tasks'
 `generated_from` no longer match `mutate list`. Those tasks were left as they were
 (their instructions still name the file), so the Day 8 baseline stays comparable.
 
+## Open-source sources (`sources/`)
+
+Three hand-written packages with 5-6 tests each gave only 10 harder tasks: most bugs broke more
+than 60% of the tests. `sources/` adds 8 packages of real open-source Go code, each with the
+upstream tests (visible) plus new narrow tests (hidden), so most bugs break only a few tests.
+Each folder holds `workspace/` (code, upstream tests, `go.mod`), `hidden/` (the new tests), the
+upstream `LICENSE` (and `NOTICE` for Apache-2.0) and `ATTRIBUTION.md` (repo, commit, files, every
+change). The factory copies the licence files next to each generated task, outside `workspace/`,
+so the agent does not see where the code came from. Every test has a reproduction in
+[`bug_reports.json`](bug_reports.json); `tests/test_factory.py` checks that.
+
+| source | upstream | licence | code lines | tests (upstream + new) | single mutants accepted |
+|---|---|---|---|---|---|
+| `consistent_hash` | [stathat/consistent](https://github.com/stathat/consistent) | MIT | 209 | 24 + 13 | 37 / 104 |
+| `edit_distance` | [agext/levenshtein](https://github.com/agext/levenshtein) | Apache-2.0 | 273 | 2 + 22 | 181 / 314 |
+| `exponential_backoff` | [cenkalti/backoff](https://github.com/cenkalti/backoff) (`backoff.go`, `exponential.go`) | MIT | 102 | 15 + 13 | 67 / 77 |
+| `glob_match` | [tidwall/match](https://github.com/tidwall/match) | MIT | 206 | 10 + 16 | 101 / 169 |
+| `lfu_cache` | [dgrijalva/lfu-go](https://github.com/dgrijalva/lfu-go) | MIT | 130 | 3 + 11 | 15 / 54 |
+| `ring_queue` | [eapache/queue](https://github.com/eapache/queue) | MIT | 62 | 8 + 11 | 16 / 52 |
+| `semver` | [coreos/go-semver](https://github.com/coreos/go-semver) | Apache-2.0 | 221 | 11 + 21 | 105 / 160 |
+| `shell_words` | [kballard/go-shellquote](https://github.com/kballard/go-shellquote) | MIT | 202 | 4 + 20 | 95 / 158 |
+
+Code lines are non-blank, non-comment lines of the one source file. Every package uses the
+standard library only; multi-file packages were joined into one file because the factory
+mutates one file per package. Tests that were random were given a fixed seed, so a mutant
+gets the same labels every run.
+
+Real run, `--harder --max-per-source 2 --max-pairs-per-source 4`, all 11 sources (1,129 sites,
+about 30 minutes including the grader proof):
+
+```
+kept 57 tasks; rejected: {"does_not_compile": 23, "hangs": 24, "kept_only_for_pairs": 492, "no_test_catches_it": 194,
+  "over_cap": 117, "pair_hangs": 2, "pair_masks_a_bug": 4, "pair_no_test_catches_it": 1, "pair_too_broad": 4,
+  "tests_did_not_run": 233, "too_broad": 26}
+proving every kept task with the real grader (oracle must PASS, no-op must FAIL):  57/57 ok
+```
+
+Each new source hits both caps (2 single + 4 pair tasks), so the caps, not the sources, now
+limit the count. One bug may appear in at most 2 kept pairs (`MAX_PAIRS_PER_BUG`); before that
+rule the first `consistent_hash` bug was in all 4 of its pairs. That rule also drops one old
+`merge_intervals` pair, whose bug was already in 2 pairs.
+
 ## Real output
 
 **Audit of the Day 1 hand-written tasks.** The first run (12 s) found a wrong label:
@@ -181,10 +223,12 @@ proving every kept task with the real grader (oracle must PASS, no-op must FAIL)
   reproduction per test plus the test's message. SWE-smith found fixed
   templates train worse than LM-written issues; an LM-written issue step is a
   later upgrade.
-- **Only 3 source packages**, so 12 tasks. The factory is general; it needs
-  more correct code with good tests to feed it.
-- **At most two bugs per task**, and only within one file. With 5-6 tests per
-  package and `MAX_BREADTH` 0.6, most pairs and most token_bucket mutants are
-  rejected as too broad; more tests per package would let more through.
+- **Early sites win.** Singles and pairs are taken in site order until the cap, so a source's
+  tasks cluster near the top of its file (all 6 `edit_distance` tasks touch prefix/suffix
+  trimming). Raising the caps or sampling sites would spread them.
+- **A panic in any test kills the test binary**, so `tests_did_not_run` is the largest
+  rejection (233). Those are real bugs the factory cannot label yet.
+- **At most two bugs per task**, and only within one file. The three hand-written
+  packages still have 5-6 tests each, so most of their mutants are too broad.
 - `too_broad` at 60% is a crude difficulty filter. Day 21 replaces it with
   solve rates measured on real models.

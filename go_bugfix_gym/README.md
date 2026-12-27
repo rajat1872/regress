@@ -174,6 +174,8 @@ See [`factory/`](factory/): it injects bugs into correct code with Go AST
 mutations, keeps only mutants that a test actually catches, labels
 `fail_to_pass` / `pass_to_pass` by running the tests, and proves each task
 with this grader. Generated tasks live in [`tasks_generated/`](tasks_generated/).
+Its correct code comes from the 3 hand-written tasks and from 8 open-source Go packages in
+[`factory/sources/`](factory/sources/), each kept with its licence and attribution.
 
 ## Running an agent on a task
 
