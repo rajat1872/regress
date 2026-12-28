@@ -51,7 +51,7 @@ What does **not** match, and is said so in the PR body below:
 ## Changes made for publishing
 
 - `pyproject.toml`: `tags`, `license`; `regress` is now a git dependency pinned to
-  commit `1ec8e5c` of this repo, so the wheel installs on its own
+  commit `55fad3f` of this repo (the rename commit), so the wheel installs on its own
   (`allow-direct-references` lets hatchling build it). `[tool.uv.sources]` still points uv
   at the local checkout for development.
 - `README.md`: Overview / Datasets / Task / Quickstart / Environment arguments / Metrics /
@@ -63,7 +63,7 @@ What does **not** match, and is said so in the PR body below:
   on the Day 8 machine.
 
 Checked: the wheel built by `uv build --wheel` declares
-`Requires-Dist: regress @ git+https://github.com/rajat1872/regress@1ec8e5c...`;
+`Requires-Dist: regress @ git+https://github.com/rajat1872/regress@55fad3f...`;
 installed alone into a clean venv it loads all 15 tasks, and
 `regress/tests/test_verifiers_env.py` passes 5/5 against that install.
 
