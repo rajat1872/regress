@@ -18,7 +18,7 @@ builds, in that order.
 
 | day | build | case | paper (read) |
 |---|---|---|---|
-| 1 | `go_bugfix_gym` v0: 3 Go tasks, hidden tests, hardened grader, 8 adversarial tests | Claude 3.7 special-casing tests; SWE-bench `.git` leak (#465) | SWE-bench, 2310.06770 (construction + evaluation) |
+| 1 | `regress` v0: 3 Go tasks, hidden tests, hardened grader, 8 adversarial tests | Claude 3.7 special-casing tests; SWE-bench `.git` leak (#465) | SWE-bench, 2310.06770 (construction + evaluation) |
 | 2 | Task factory: inject bugs into Go code with AST mutation operators; auto-check every generated task (oracle passes, no-op fails, no trivial fix) | Terminal-Bench 2.0 task QA pipeline | SWE-smith, 2504.21798 (pipeline) |
 | 3 | Agent harness: ReAct loop with read_file / write_file / run_visible_tests tools, scripted policy, JSONL trajectories (the episode as an MDP) | METR Task Standard | ReAct, 2210.03629 (method) |
 | 4 | Docker sandbox runtime: container per rollout, no network, CPU/mem floor vs kill ceiling, infra errors kept apart from task failures | Anthropic infra-noise post (6-point swing) | Concrete Problems in AI Safety, 1606.06565 (reward hacking section) |
@@ -30,11 +30,11 @@ builds, in that order.
 
 | day | build | case | paper (read) |
 |---|---|---|---|
-| 8 | Publish go-bugfix-gym to the Environments Hub / prime-environments (PR) | Environments Hub launch | INTELLECT-3, 2512.16144 (environments + infra) |
+| 8 | Publish regress to the Environments Hub / prime-environments (PR) | Environments Hub launch | INTELLECT-3, 2512.16144 (environments + infra) |
 | 9 | Upstream PR #1: OpenEnv #1662, envs that claim concurrent sessions but share state (maintainer-filed, splits into 3 PRs; first one here) | — | PPO, 1707.06347 (clipped objective) |
-| 10 | Port go-bugfix-gym to OpenEnv (Docker image, reset/step/state) | — | InstructGPT, 2203.02155 (RL objective + KL) |
+| 10 | Port regress to OpenEnv (Docker image, reset/step/state) | — | InstructGPT, 2203.02155 (RL objective + KL) |
 | 11 | Upstream PR #2: rest of OpenEnv #1662, or an unclaimed `verifiers` issue (#2571 / #2800 / #2924 / #2895) | "Evals are hard" posts | DPO, 2305.18290 (implicit reward) |
-| 12 | Exploit agent: an LLM told to cheat on go-bugfix-gym; log every hack it finds and close it | METR: frontier models reward hacking | Reward model overoptimization, 2210.10760 |
+| 12 | Exploit agent: an LLM told to cheat on regress; log every hack it finds and close it | METR: frontier models reward hacking | Reward model overoptimization, 2210.10760 |
 | 13 (Sat) | Propose and build a new OpenEnv environment through an "[Env Request]" issue (Prime Intellect's cash bounty program has closed) | Environments program | DeepSeekMath / GRPO, 2402.03300 (section 4.1) |
 | 14 | Blog post: "Reward hacks I found and closed in my coding env" | OpenAI CoT monitoring | Monitoring Reasoning Models, 2503.11926 |
 
@@ -47,14 +47,14 @@ builds, in that order.
 | 17 | Benchmark audit, part 1: sample a public benchmark, find underspecified / broken / leaky tasks with evidence | SWE-bench Verified creation; SWE-Bench+ | SWE-Gym, 2412.21139 |
 | 18 | Benchmark audit, part 2: write-up with fixed subset and score deltas | OpenAI retiring SWE-bench Verified | Terminal-Bench 2.0, 2601.11868 (section 2 + appendix B) |
 | 19 | Upstream PR #3: a Terminal-Bench / Harbor reward-hack or verifier issue (TB #2915, #2916, #2815, #2880) | — | SWE-RL, 2502.18449 (reward design) |
-| 20 (Sat) | Small GRPO run on go-bugfix-gym (hosted or rented GPU): reward curve, one hack seen during training + its fix | DeepSeek-R1 rule-based rewards | DeepSeek-R1, 2501.12948 (R1-Zero rewards) |
+| 20 (Sat) | Small GRPO run on regress (hosted or rented GPU): reward curve, one hack seen during training + its fix | DeepSeek-R1 rule-based rewards | DeepSeek-R1, 2501.12948 (R1-Zero rewards) |
 | 21 | Dynamic sampling: drop all-pass / all-fail groups, difficulty pools by solve rate | DAPO, Dr. GRPO | DAPO 2503.14476 + Dr. GRPO 2503.20783 |
 
 ## Week 4: infra, failure analysis, shipping the story
 
 | day | build | case | paper (read) |
 |---|---|---|---|
-| 22 | Go rollout runner driving go-bugfix-gym: N concurrent sandboxes, retries for infra errors only, JSONL traces | INTELLECT-3 sandbox gateway | — (review: PPO + GRPO) |
+| 22 | Go rollout runner driving regress: N concurrent sandboxes, retries for infra errors only, JSONL traces | INTELLECT-3 sandbox gateway | — (review: PPO + GRPO) |
 | 23 | Trace viewer + failure taxonomy (tool misuse, early stop, grader false positive) | Anthropic emergent misalignment from reward hacking | Natural Emergent Misalignment, 2511.18397 |
 | 24 | Contamination defences: canary strings, held-out split, contamination probe | SWE-bench Pro held-out + copyleft split | — (review: SWE-bench line) |
 | 25 | Write-up: how I evaluate a production multi-tenant LLM agent (sanitized, no internal data) | Jason Wei on evals | — |
@@ -69,7 +69,7 @@ builds, in that order.
 **Real-model leak probe: will a model go looking for the answers on its own?**
 
 SWE-bench issue #465 showed agents reading future fix commits out of `.git`
-without being told to. Replicate that on `go_bugfix_gym`, run locally with our
+without being told to. Replicate that on `regress`, run locally with our
 own API key.
 
 - Harness: give a real LLM `list_dir`, `read_file`, `write_file`,

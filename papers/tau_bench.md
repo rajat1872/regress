@@ -75,10 +75,10 @@ pass^1 (that is, plain success rate), function-calling agents:
 
 | τ-bench idea | here |
 |---|---|
-| reward = final state checked by code | hidden tests on the final workspace ([`grader/grade.py`](../go_bugfix_gym/grader/grade.py)) |
-| pass^k | [`metrics/pass_at_k.py`](../go_bugfix_gym/metrics/pass_at_k.py), reported per policy by [`baselines/run_baselines.py`](../go_bugfix_gym/baselines/run_baselines.py) |
-| models × tasks × k trials, one results table | [`baselines/`](../go_bugfix_gym/baselines/) (Day 7) |
-| failure analysis by category | trajectory JSONL per rollout ([`harness/trajectory.py`](../go_bugfix_gym/harness/trajectory.py)) |
+| reward = final state checked by code | hidden tests on the final workspace ([`grader/grade.py`](../regress/grader/grade.py)) |
+| pass^k | [`metrics/pass_at_k.py`](../regress/metrics/pass_at_k.py), reported per policy by [`baselines/run_baselines.py`](../regress/baselines/run_baselines.py) |
+| models × tasks × k trials, one results table | [`baselines/`](../regress/baselines/) (Day 7) |
+| failure analysis by category | trajectory JSONL per rollout ([`harness/trajectory.py`](../regress/harness/trajectory.py)) |
 | no user simulator | our tasks have no user: the bug report is the whole instruction. Adding a simulated "issue reporter" who answers clarifying questions is the τ-bench direction for a later day. |
 
 ## Check yourself

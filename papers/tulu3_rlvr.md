@@ -62,7 +62,7 @@ What they found while tuning it:
 | paper idea | here |
 |---|---|
 | the verifier `v(x, y)` | `grader/grade.py`: hidden tests by name, 1.0 or 0.0, no learned judge |
-| "only the verifiable reward" | the verifiers environment's single reward, `hidden_tests_pass` in `environments/go_bugfix/go_bugfix/taskset.py` |
+| "only the verifiable reward" | the verifiers environment's single reward, `hidden_tests_pass` in `environments/regress/regress_env/taskset.py` |
 | non-EOS completions get a penalty | the closest thing here: truncated episodes are auto-submitted and graded (Day 3), not penalized |
 | measuring the policy, not one sample | `metrics/pass_at_k.py`: pass@k and pass^k over repeated rollouts |
 | verifier blind spots | `audit/` (Day 5): precision/recall of the verifier itself |

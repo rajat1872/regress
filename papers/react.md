@@ -3,7 +3,7 @@
 **Paper:** *ReAct: Synergizing Reasoning and Acting in Language Models*
 Yao, Zhao, Yu, Du, Shafran, Narasimhan, Cao. ICLR 2023.
 [arXiv 2210.03629](https://arxiv.org/abs/2210.03629)
-**Used in:** Day 3 (`go_bugfix_gym/harness`)
+**Used in:** Day 3 (`regress/harness`)
 
 ## TL;DR
 
@@ -91,7 +91,7 @@ environment's job is to run that loop safely and score where it ends.**
 
 ## Where this shows up in our code
 
-| ReAct idea | `go_bugfix_gym/harness` |
+| ReAct idea | `regress/harness` |
 |---|---|
 | Thought / Action / Observation turns | the turn format parsed by `parse_action()` in `env.py` |
 | task-specific action space | 4 tools + `submit` in `tools.py`: `list_files`, `read_file`, `write_file`, `run_visible_tests` |

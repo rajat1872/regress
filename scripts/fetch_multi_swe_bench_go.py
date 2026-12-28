@@ -6,13 +6,13 @@ Run from the repo root, on a machine that can reach huggingface.co:
 
 It downloads only the three Go files (about 172 MB, mostly cli/cli) and writes, both git-ignored:
 
-    go_bugfix_gym/real_world/data/multi_swe_bench_go.jsonl   every Go instance, unchanged
-    go_bugfix_gym/real_world/data/subset.jsonl               the chosen subset, smallest first
+    regress/real_world/data/multi_swe_bench_go.jsonl   every Go instance, unchanged
+    regress/real_world/data/subset.jsonl               the chosen subset, smallest first
 
 Then build the tasks and prove each one (oracle 1.0, untouched 0.0, no network):
 
-    GO_BUGFIX_SANDBOX=docker python -m go_bugfix_gym.real_world.convert \\
-        go_bugfix_gym/real_world/data/subset.jsonl --check
+    REGRESS_SANDBOX=docker python -m regress.real_world.convert \\
+        regress/real_world/data/subset.jsonl --check
 
 Standard library only. Set HF_TOKEN if Hugging Face asks for a login.
 """
@@ -30,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # Run as a plain script from scripts/, so the repo root isn't on the import path by default.
 sys.path.insert(0, str(REPO_ROOT))
 
-from go_bugfix_gym.real_world.convert import (  # noqa: E402
+from regress.real_world.convert import (  # noqa: E402
     changed_line_count, choose_subset, task_id_for, patched_test_package_dirs, must_pass_tests,
     unsupported_reasons,
 )
@@ -38,7 +38,7 @@ from go_bugfix_gym.real_world.convert import (  # noqa: E402
 DATASET_FILE_URL = "https://huggingface.co/datasets/ByteDance-Seed/Multi-SWE-bench/resolve/main/go/{file_name}"
 GO_FILES = ["cli__cli_dataset.jsonl", "grpc__grpc-go_dataset.jsonl", "zeromicro__go-zero_dataset.jsonl"]
 EXPECTED_GO_INSTANCES = 428  # 397 cli/cli + 16 grpc/grpc-go + 15 zeromicro/go-zero (paper, Table 1)
-DATA_DIR = REPO_ROOT / "go_bugfix_gym" / "real_world" / "data"
+DATA_DIR = REPO_ROOT / "regress" / "real_world" / "data"
 
 
 def download_go_instances(output_path: Path) -> int:

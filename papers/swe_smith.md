@@ -3,7 +3,7 @@
 **Paper:** *SWE-smith: Scaling Data for Software Engineering Agents*
 Yang, Lieret, Jimenez, Wettig, Khandpur, Zhang, Hui, Press, Schmidt, Yang. 2025.
 [arXiv 2504.21798](https://arxiv.org/abs/2504.21798)
-**Used in:** Day 2 (`go_bugfix_gym/factory`)
+**Used in:** Day 2 (`regress/factory`)
 
 ## TL;DR
 
@@ -103,7 +103,7 @@ execution (does a test actually fail?) is what makes them trustworthy.
 
 ## Where this shows up in our code
 
-| SWE-smith idea | `go_bugfix_gym/factory` |
+| SWE-smith idea | `regress/factory` |
 |---|---|
 | Procedural AST bugs | `factory/mutate/main.go`: 5 operators on Go's syntax tree |
 | keep only if ≥1 test breaks | `judge_mutant()`: rejects `no_test_catches_it` |

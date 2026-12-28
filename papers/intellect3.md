@@ -122,13 +122,13 @@ that are neither always nor never solved.**
 
 | INTELLECT-3 idea | here |
 |---|---|
-| environment = installable module a trainer loads by name | [`environments/go_bugfix/`](../environments/go_bugfix/) (v1: `__all__` exports `GoBugfixTaskset`) |
-| publish with pinned dependencies | [`environments/go_bugfix/pyproject.toml`](../environments/go_bugfix/pyproject.toml) pins `go-bugfix-gym` to a commit, so a Hub install gets the audited grader (Day 8) |
-| failed sandbox → mask, never score 0 | `hidden_tests_pass` raises `vf.SandboxError` on infra problems ([`taskset.py`](../environments/go_bugfix/go_bugfix/taskset.py)); Day 4 split infra errors from task failures |
-| SWE reward = tests go from failing to passing | hidden `fail_to_pass` tests in [`grader/grade.py`](../go_bugfix_gym/grader/grade.py) |
-| difficulty filter by solve rate | difficulty buckets in [`baselines/`](../go_bugfix_gym/baselines/) (Day 7) |
-| sandboxes at scale | our Docker sandbox (Day 4) and the `-c 2` concurrency finding in the [environment README](../environments/go_bugfix/README.md) |
-| the publish step | [`PUBLISHING.md`](../environments/go_bugfix/PUBLISHING.md): the drafted PR and `prime env push` command |
+| environment = installable module a trainer loads by name | [`environments/regress/`](../environments/regress/) (v1: `__all__` exports `RegressTaskset`) |
+| publish with pinned dependencies | [`environments/regress/pyproject.toml`](../environments/regress/pyproject.toml) pins `regress` to a commit, so a Hub install gets the audited grader (Day 8) |
+| failed sandbox → mask, never score 0 | `hidden_tests_pass` raises `vf.SandboxError` on infra problems ([`taskset.py`](../environments/regress/regress_env/taskset.py)); Day 4 split infra errors from task failures |
+| SWE reward = tests go from failing to passing | hidden `fail_to_pass` tests in [`grader/grade.py`](../regress/grader/grade.py) |
+| difficulty filter by solve rate | difficulty buckets in [`baselines/`](../regress/baselines/) (Day 7) |
+| sandboxes at scale | our Docker sandbox (Day 4) and the `-c 2` concurrency finding in the [environment README](../environments/regress/README.md) |
+| the publish step | [`PUBLISHING.md`](../environments/regress/PUBLISHING.md): the drafted PR and `prime env push` command |
 
 ## Check yourself
 

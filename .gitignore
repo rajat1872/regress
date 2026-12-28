@@ -3,12 +3,12 @@ __pycache__/
 .pytest_cache/
 .venv/
 trajectories/
-!go_bugfix_gym/baselines/results/trajectories/
+!regress/baselines/results/trajectories/
 .openrouter-pkce
 .env
 .claude/
 !environments/*/outputs/trajectories/
 dist/
 # Multi-SWE-bench downloads, repo clones and the tasks built from them: fetched locally, never committed.
-go_bugfix_gym/real_world/data/
-go_bugfix_gym/real_world/tasks/
+regress/real_world/data/
+regress/real_world/tasks/

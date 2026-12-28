@@ -4,7 +4,7 @@
 Jimenez, Yang, Wettig, Yao, Pei, Press, Narasimhan. ICLR 2024.
 [arXiv 2310.06770](https://arxiv.org/abs/2310.06770)
 **Follow-up:** [Introducing SWE-bench Verified](https://openai.com/index/introducing-swe-bench-verified/) (OpenAI + SWE-bench authors, Aug 2024)
-**Used in:** Day 1 (`go_bugfix_gym`)
+**Used in:** Day 1 (`regress`)
 
 ## TL;DR
 
@@ -130,7 +130,7 @@ positives (cheating scored 1). Both train the wrong policy.
 
 ## Where this shows up in our code
 
-| SWE-bench idea | `go_bugfix_gym` |
+| SWE-bench idea | `regress` |
 |---|---|
 | FAIL_TO_PASS / PASS_TO_PASS | `fail_to_pass` / `pass_to_pass` in each `task.json` |
 | hidden test patch added after the model is done | `hidden/` copied in at step 5 of `grade()` |

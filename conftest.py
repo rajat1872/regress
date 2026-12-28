@@ -1,1 +1,1 @@
-# Lets `pytest` at the repo root import go_bugfix_gym as a package.
+# Lets `pytest` at the repo root import regress as a package.

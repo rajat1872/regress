@@ -1,4 +1,6 @@
-# rl-environments
+# Regress
+
+*(formerly `rl-environments` / `go_bugfix_gym`; renamed 2026-12-28)*
 
 RL environments for LLM agents: tasks, verifiers, reward-hacking tests and
 eval harnesses. One shipped piece of work per day.
@@ -11,8 +13,8 @@ Everything here is built and tested against that.
 
 | env | what | status |
 |---|---|---|
-| [`go_bugfix_gym`](go_bugfix_gym/) | Fix a planted bug in a Go module; graded on hidden tests by a grader hardened against known reward hacks | 3 hand-written + 12 generated tasks; [task factory](go_bugfix_gym/factory/) with execution QA; [ReAct agent harness](go_bugfix_gym/harness/) with JSONL trajectories; [Docker sandbox](go_bugfix_gym/README.md#sandbox-day-4) per test run (no network, workspace read-only); 14 grader tests, 34 required-test checks, 24 harness tests, 7 sandbox tests; [grader audit](go_bugfix_gym/audit/): precision 0.67 → 1.00 on 17 labelled patches, 13 audit tests; [pass@k / pass^k](go_bugfix_gym/README.md#passk-and-passk-day-6); [baselines](go_bugfix_gym/baselines/): any OpenAI-compatible model × every task × k samples, pass^k table and difficulty buckets |
-| [`environments/go_bugfix`](environments/go_bugfix/) | The same tasks as a [verifiers](https://github.com/PrimeIntellect-ai/verifiers) v1 environment: any verifiers harness can attempt them, prime-rl can train on them | `vf-validate`: 15/15 gold fixes score 1.0 and 15/15 untouched workspaces score 0.0 in Docker; reuses the audited grader |
+| [`regress`](regress/) | Fix a planted bug in a Go module; graded on hidden tests by a grader hardened against known reward hacks | 3 hand-written + 12 generated tasks; [task factory](regress/factory/) with execution QA; [ReAct agent harness](regress/harness/) with JSONL trajectories; [Docker sandbox](regress/README.md#sandbox-day-4) per test run (no network, workspace read-only); 14 grader tests, 34 required-test checks, 24 harness tests, 7 sandbox tests; [grader audit](regress/audit/): precision 0.67 → 1.00 on 17 labelled patches, 13 audit tests; [pass@k / pass^k](regress/README.md#passk-and-passk-day-6); [baselines](regress/baselines/): any OpenAI-compatible model × every task × k samples, pass^k table and difficulty buckets |
+| [`environments/regress`](environments/regress/) | The same tasks as a [verifiers](https://github.com/PrimeIntellect-ai/verifiers) v1 environment: any verifiers harness can attempt them, prime-rl can train on them | `vf-validate`: 15/15 gold fixes score 1.0 and 15/15 untouched workspaces score 0.0 in Docker; reuses the audited grader |
 
 ## Layout
 
@@ -45,7 +47,7 @@ Every new test file must work from every row of the table above:
 
 1. Put it at `<env>/tests/test_<what>.py`. Anywhere else is outside the full run.
 2. Import the environment by package path from the repo root
-   (`from go_bugfix_gym.grader.grade import grade`). No relative imports, no
+   (`from regress.grader.grade import grade`). No relative imports, no
    `sys.path` edits.
 3. Right after `import pytest`, and above the environment imports, add the
    block below so ▶ Run Python File goes through pytest. At the bottom of the
@@ -58,6 +60,6 @@ Every new test file must work from every row of the table above:
 4. Each test passes on its own, not just in the full run: build its state in
    the test or a fixture, and write files under `tmp_path`.
 
-[`go_bugfix_gym/tests/test_grader.py`](go_bugfix_gym/tests/test_grader.py) follows all four.
+[`regress/tests/test_grader.py`](regress/tests/test_grader.py) follows all four.
 
 MIT licensed.

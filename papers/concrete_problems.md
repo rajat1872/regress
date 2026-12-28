@@ -4,7 +4,7 @@
 Amodei, Olah, Steinhardt, Christiano, Schulman, Mané. 2016.
 [arXiv 1606.06565](https://arxiv.org/abs/1606.06565)
 **Section to read:** 4, "Avoiding Reward Hacking"
-**Used in:** Day 4 (`go_bugfix_gym/grader/sandbox.py`)
+**Used in:** Day 4 (`regress/grader/sandbox.py`)
 
 ## TL;DR
 

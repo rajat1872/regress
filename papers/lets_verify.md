@@ -4,7 +4,7 @@
 Lightman, Kosaraju, Burda, Edwards, Baker, Lee, Leike, Schulman, Sutskever, Cobbe. OpenAI, 2023.
 [arXiv 2305.20050](https://arxiv.org/abs/2305.20050)
 **Sections to read:** 1-2 (setup), 3 (large-scale: outcome vs process), 4.2 (active learning)
-**Used in:** Day 5 (`go_bugfix_gym/audit`)
+**Used in:** Day 5 (`regress/audit`)
 
 ## TL;DR
 
