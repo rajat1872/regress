@@ -18,6 +18,39 @@ agentic RL: lots of tested environments plus a system that can run them at scale
 (thousands of sandboxes, multi-turn rollouts, slow tool calls). INTELLECT-3 is the
 attempt to ship all of it in the open and prove it works by training a strong model with it.
 
+## Before you start: one RL step on a language model
+
+Everything in this report is machinery for repeating one loop very fast. One step has five moves:
+
+1. **Pick prompts.** Take some problems from the environments, for example "What is 2+3?".
+2. **Generate.** The model writes several answers to each prompt. Each answer, together with
+   everything that happened along the way (tool calls and their outputs), is a **rollout**.
+3. **Grade.** The environment's rubric gives each rollout a **reward**: 1 for correct, 0 for wrong.
+4. **Compare with siblings.** For each rollout, **advantage = its reward − the average reward of
+   the rollouts for the same prompt**. Positive means "better than usual for this prompt",
+   negative means "worse".
+5. **Train.** One gradient step makes the tokens of positive-advantage rollouts more likely and
+   those of negative-advantage rollouts less likely. The weights change, say from version θ5 to θ6.
+
+Then θ6 has to reach whatever is writing the answers, and the loop starts again.
+
+**Dry run.** One prompt, "What is 2+3?", four rollouts:
+
+| rollout | answer | reward | advantage (group mean = 0.75) |
+|---|---|---|---|
+| 1 | 5 | 1 | +0.25 |
+| 2 | 5 | 1 | +0.25 |
+| 3 | 6 | 0 | −0.75 |
+| 4 | 5 | 1 | +0.25 |
+
+Training nudges "5" up and "6" down. Had all four said 5, every advantage would be 0 and this
+prompt would teach nothing. That is why INTELLECT-3 filters out prompts the model always
+solves, and why our Day 7 report has difficulty buckets.
+
+INTELLECT-3 runs the same loop with bigger numbers: **256 prompts × 16 rollouts = 4,096
+rollouts per step**, answers up to 65,536 tokens, about 1,500 seconds (25 minutes) per step.
+Everything below is how they keep that loop busy.
+
 ## How it works
 
 ```
@@ -29,14 +62,170 @@ attempt to ship all of it in the open and prove it works by training a strong mo
         └──> trainer GPUs (FSDP 2)  ──── new weights pushed to inference mid-generation
 ```
 
-**prime-rl (Section 2.1).** Three parts: an orchestrator, a trainer and vLLM inference
-servers, on separate GPUs. Training is **asynchronous and off-policy**: inference keeps
-generating with slightly old weights while the trainer updates. New weights are loaded
-**in flight**, in the middle of generation. A rollout whose policy is more than
-`max_off_policy_steps` behind is thrown away (8 in the INTELLECT-3 run). One client per
-inference node, round-robin; they report throughput growing linearly with nodes.
+### 1. prime-rl has three parts, on separate machines (Section 2.1.1)
 
-**verifiers (Section 2.2.1-2.2.2).** An environment is an installable Python module made of four
+| part | runs on | its only job |
+|---|---|---|
+| **orchestrator** | one CPU process | the manager: picks prompts, sends them to inference, runs the multi-turn loop (tool calls, sandboxes), grades with the rubric, computes advantages, packs batches for the trainer, tells inference when to load new weights |
+| **inference pool** | GPUs running vLLM | writes tokens, and records each token's probability (its **logprob**) |
+| **trainer** | GPUs running FSDP2 | turns a batch of rollouts plus advantages into new weights |
+
+In INTELLECT-3, 44 nodes did inference and 16 did training (8 H200 GPUs each). Almost three
+times as much hardware writes answers as learns from them.
+
+**Why does writing need its own servers?** Writing and learning are different kinds of work.
+
+- **Writing is one token at a time.** To write a 10,000-token answer, the model runs 10,000
+  times in a row, each run waiting for the previous token. The paper: "Generating rollouts
+  which are many tens of thousands of tokens long quickly becomes a major bottleneck."
+- **Learning sees the whole finished answer at once.** The trainer pushes all 10,000 tokens
+  through the model in one pass, forwards and backwards, and also holds optimizer state. It
+  needs a different memory layout and a different way of splitting the model across GPUs
+  (FSDP2 shards weights and optimizer state).
+- **An inference engine has tricks a training framework lacks.** This is general background,
+  not from the paper:
+  - a **KV cache**: it keeps the intermediate results for tokens already written, so each new
+    token costs one small step instead of re-reading the whole answer. vLLM stores this
+    cache in fixed-size pages (PagedAttention), so thousands of answers of different
+    lengths fit in GPU memory at once;
+  - **continuous batching**: many answers share each GPU pass, and when one finishes, a new
+    one takes its seat immediately (dry run below);
+  - fast kernels, and ways to split one big model across several GPUs.
+
+  The paper puts it in one line: "We rely on vLLM's optimized kernels, parallelism
+  strategies, and scheduling for fast rollout generation."
+- **The servers speak the OpenAI chat API.** The orchestrator calls them the way our
+  `ChatModelPolicy` calls OpenRouter, so any environment that can talk to a chat API works
+  unchanged.
+
+**Dry run: continuous batching.** A GPU holds 3 answers at once. Answer A needs 50 tokens,
+B needs 2,000, C needs 300.
+
+| after … passes | static batch (wait for all three) | continuous batching |
+|---|---|---|
+| 50 | A done; its seat sits empty | A done; D takes its seat |
+| 300 | C done; its seat sits empty | C done; E takes its seat |
+| 2,000 | B done; only now can D, E, F start | B done; D, E and several more are already finished |
+
+With a static batch, A's seat does nothing for 1,950 of the 2,000 passes. Agent rollouts range
+from a few hundred to tens of thousands of tokens, so that waste would be the normal case.
+
+### 2. Why asynchronous: the trainer and the writers don't wait for each other (Section 2.1.2)
+
+The minutes in these two timelines are made up to keep them simple.
+
+**Synchronous, the simple way.** Write a batch, train on it, write the next batch with the new
+weights:
+
+```
+time →       0 ──── 10 min     10 ─ 12      12 ──── 22 min     22 ─ 24
+inference:   write batch 0     idle         write batch 1      idle
+             with θ0                        with θ1
+trainer:     idle              train → θ1   idle               train → θ2
+```
+
+Two problems:
+
+- Each side idles while the other works.
+- A batch is done only when its **slowest** rollout is done. One 200-turn software-engineering
+  rollout keeps all 44 inference nodes waiting after the other 4,095 rollouts have finished.
+
+**Asynchronous, the prime-rl way.** Inference keeps writing the next batch while the trainer
+learns from the previous one. This is the paper's Figure 3, "one-step off-policy":
+
+```
+time →       0 ──── 10 min     10 ──── 20 min       20 ──── 30 min
+inference:   write batch 0     write batch 1        write batch 2
+             with θ0           with θ0, then θ1     with θ1, then θ2
+trainer:     idle              train on batch 0     train on batch 1
+                               → θ1                 → θ2
+```
+
+Both sides stay busy. The price: batch 1 was written mostly by θ0, but it is used to improve
+θ1. The data comes from a slightly **older** model than the one being trained. That is what
+**off-policy** means: the policy that made the data is not exactly the policy being updated.
+
+### 3. In-flight weight updates: one rollout, several policies (Section 2.1.3)
+
+Rollouts are long, so prime-rl doesn't wait for them to finish before handing out new weights.
+The orchestrator keeps asking the trainer "is there a new version?". When there is, the
+inference servers **pause, load the new weights, and continue the same answers** with them.
+The paper: "a single trajectory may be generated by multiple policies."
+
+**Dry run: one long rollout.**
+
+| tokens | written by |
+|---|---|
+| 1 – 4,000 | θ3 |
+| 4,001 – 9,000 | θ4 (weights swapped mid-answer) |
+| 9,001 – 15,000 | θ5 |
+| 15,001 – end | θ6 |
+
+This one rollout was written by **4 policies**.
+
+**The staleness rule.** "We control the maximum off-policyness by discarding rollouts which are
+generated by more than `max_off_policy_steps` policies to prevent policy drift." INTELLECT-3
+set it to **8**.
+
+| rollout | written by | policies | kept? |
+|---|---|---|---|
+| R1, a short math answer | θ5 | 1 | yes |
+| R2, a medium code answer | θ5, θ6, θ7 | 3 | yes |
+| R3, a 200-turn SWE episode | θ2, θ3, … θ11 | 10 | **no, thrown away** |
+
+So a rollout isn't thrown away just for being a step or two old; that is normal and expected.
+It is dropped only when it stretched across so many weight updates that its first tokens come
+from a model the trainer has long since moved away from. Dropping data also wastes the GPU
+time spent writing it, so the limit is generous (8), not 1.
+
+**Why not keep everything?** The training update assumes the data came from (roughly) the
+model being trained. The more versions a rollout spans, the less true that is and the noisier
+the update. That is the "policy drift" the rule prevents.
+
+### 4. Correcting for old data: masked importance sampling (Section 3.3)
+
+Even the rollouts that are kept are a little off-policy. prime-rl corrects for that token by
+token:
+
+1. While writing, the inference server records each token's probability under the policy that
+   wrote it: **π_infer**.
+2. The trainer recomputes that token's probability under its current weights: **π_train**.
+3. **ratio = π_train / π_infer.** A ratio of 1 means they agree. A ratio of 1.5 means the
+   current model likes this token 1.5 times as much as the one that wrote it, so the token's
+   update is weighted ×1.5. This reweighting is **importance sampling**.
+4. If the ratio is outside **[0.5, 5]**, the token's update is set to zero (**masked**), not
+   just capped.
+5. If any token in a rollout has a ratio below **1e-5**, the **whole rollout** is masked.
+
+**Dry run: four tokens of one rollout.**
+
+| token | π_infer | π_train | ratio | what happens |
+|---|---|---|---|---|
+| `def` | 0.90 | 0.90 | 1.0 | normal update |
+| `merge` | 0.40 | 0.60 | 1.5 | update weighted ×1.5 |
+| `(` | 0.50 | 0.10 | 0.2 | below 0.5: masked |
+| `slots` | 0.01 | 0.08 | 8.0 | above 5: masked |
+
+Only `def` and `merge` move the weights.
+
+**Why is this needed even with fresh weights?** vLLM and the trainer compute the same model with
+different code and numeric precision, so even with identical weights they give slightly
+different probabilities. The paper calls this the **trainer-inference mismatch**, found the
+two-sided mask "critical" against it, and says the mismatch could crash runs days in.
+
+### 5. Keeping 44 inference nodes busy (Sections 2.1.3 and 2.1.4)
+
+- The orchestrator keeps a large pool of requests in flight. When a **group** (the 16 rollouts
+  of one prompt) finishes, its slot gets a new prompt at once. This is continuous batching
+  again, one level up.
+- Each inference node is an independent server, and the orchestrator holds one client per
+  node. Group requests are dealt out **round-robin**. With 3 nodes and 7 groups: node 1 gets
+  groups 1, 4, 7; node 2 gets 2, 5; node 3 gets 3, 6.
+- They report throughput growing roughly linearly with the number of nodes.
+
+### 6. verifiers: what an environment is (Sections 2.2.1-2.2.2)
+
+An environment is an installable Python module made of four
 things: a dataset (prompt plus metadata such as the answer or test cases), a rollout
 method (the multi-turn loop that collects tokens and logprobs), a Rubric (one or more
 weighted reward functions that see prompt, completion, answer and rollout state), and a
@@ -46,12 +235,31 @@ Python module name, so a new environment needs no trainer code change. Several
 environments are mixed into one training run with an EnvGroup, which joins the datasets
 and routes each row back to its own environment.
 
-**Environments Hub (Section 2.2.3).** Environments are published as standalone packages
+**Dry run: a tiny math environment.**
+
+| part | in the example |
+|---|---|
+| dataset row | `{"prompt": "What is 2+3?", "answer": "5"}` |
+| rollout | one turn: the model replies "The answer is \boxed{5}" |
+| rubric | one reward function with weight 1.0: pull out the boxed answer, compare it with `answer`, return 1.0 |
+| entry point | `load_environment()` builds the environment from that dataset and rubric and returns it |
+
+prime-rl is started with the module name (say `math_env`). It imports the module, calls
+`load_environment()`, and has everything it needs; no trainer code mentions math. With an
+**EnvGroup** of `math_env` and `code_env`, the two datasets are joined and each row remembers
+where it came from: a math row is graded by the math rubric, a code row runs its tests in a
+sandbox, and both land in the same training batch.
+
+### 7. Environments Hub (Section 2.2.3)
+
+Environments are published as standalone packages
 with pinned dependencies and a standard entry point, so they can be versioned, shared
 and tested apart from any training code. The report says more than 500 environments had
 been released on it, helped by an RL Residency and bounty programs.
 
-**Prime Sandboxes (Section 2.3).** Running untrusted model code at RL scale broke the
+### 8. Prime Sandboxes (Section 2.3)
+
+Running untrusted model code at RL scale broke the
 naive approach: every command went through `kubectl exec`, so every command was a
 Kubernetes API request written to etcd, and with thousands of sandboxes the API server and
 etcd's write locks pushed each command to about 2.5 s. Their fix: a Rust gateway that
@@ -60,10 +268,27 @@ the pod that runs the command with `nsenter`, so the hot path skips the Kubernet
 gVisor (`runsc`) for isolation; warm pools and lazy image streaming so a cold start is
 under 10 s; and up to 256 sandboxes packed per node.
 
-**Compute (Section 2.4).** 512 H200 GPUs over 64 nodes, InfiniBand, Slurm. The RL run used
+**Step by step: one `go test` command, before and after.**
+
+| step | naive: `kubectl exec` | Prime Sandboxes |
+|---|---|---|
+| 1 | the orchestrator asks the Kubernetes API server to run the command in pod P | the orchestrator sends the command to the Rust gateway |
+| 2 | the API server writes the request to etcd, Kubernetes' database, which takes a write lock | the gateway finds pod P's address through DNS (a headless service); the API server is not involved |
+| 3 | the request is passed on to P's node, then into the pod | the gateway calls the sidecar inside pod P directly |
+| 4 | the command runs | the sidecar steps into the sandbox with `nsenter` and runs the command |
+
+With thousands of sandboxes, every command in the naive path queues at steps 1 and 2. That
+queue, not the command itself, is what pushed each command to about 2.5 s. The new path never
+touches the Kubernetes API, so commands no longer queue behind each other.
+
+### 9. Compute (Section 2.4)
+
+512 H200 GPUs over 64 nodes, InfiniBand, Slurm. The RL run used
 60 nodes: 16 for training and 44 for inference.
 
-**Training recipe (Section 3).** Two SFT stages (general reasoning, then agentic data
+### 10. Training recipe (Section 3)
+
+Two SFT stages (general reasoning, then agentic data
 with longer context), then RL. The RL mix (Section 3.1):
 
 | environment | size | how it is graded |
@@ -79,6 +304,35 @@ Two details matter for us: each dataset was **filtered by difficulty** using a s
 model's solve rate over 8 or 16 tries (tasks that are always solved are dropped), and when a
 **sandbox fails, the rollout is masked out** instead of being scored 0. RL ran with 256
 prompts × 16 rollouts per step, a 65,536-token context, and about 1,500 s per step.
+
+**Dry run: the difficulty filter.** Before training, each math problem was tried 8 times by a
+small model (Qwen3-4B-Thinking):
+
+| problem | small-model solves | decision |
+|---|---|---|
+| A | 8/8 | too easy: dropped (our "always solved" bucket) |
+| B | 5/8 | kept |
+| C | 0/8 | kept: the report only says it dropped problems that were too easy, and the big model may still solve C |
+
+During training the same idea runs online. Problems sit in easy, normal and hard pools by
+their observed solve rate, a problem whose pass rate reaches 1 is not drawn again, and groups
+where every rollout got the same reward are discarded (their advantages are all 0, as in the
+first dry run).
+
+**Dry run: mask or score 0?** A group of 4 rollouts for one code prompt. Rollout 4's sandbox
+crashed before its tests ran. The report doesn't say whether a masked rollout still counts in
+its group's average; this example assumes it doesn't.
+
+| rollout | what happened | if the crash is scored 0 (mean 0.5) | if the crash is masked (mean of 3 = 0.67) |
+|---|---|---|---|
+| 1 | tests pass (1) | +0.5 | +0.33 |
+| 2 | tests pass (1) | +0.5 | +0.33 |
+| 3 | tests fail (0) | −0.5 | −0.67 |
+| 4 | sandbox crashed | −0.5: the model is punished for our crash | no update at all |
+
+Scoring the crash 0 teaches the model to avoid whatever it did in rollout 4, which may have
+been fine. It also makes the failing rollout 3 look less bad (−0.5 instead of −0.67). This is
+the rule our Day 4 sandbox follows: infra errors are dropped, not failed.
 
 ## Results that matter
 
@@ -137,3 +391,6 @@ that are neither always nor never solved.**
 3. When a code or SWE sandbox fails, INTELLECT-3 masks the rollout. Why is that better than giving it reward 0, and what could it still hide?
 4. Why did the naive `kubectl exec` setup reach about 2.5 s per command, and name two things Prime Sandboxes did about it.
 5. INTELLECT-3 filtered tasks by a small model's solve rate. Which of our Day 7 difficulty buckets would that filter throw away, and why?
+6. Why do 44 nodes write answers and only 16 train? Name two things vLLM does that a training framework doesn't.
+7. A 300-token math answer and a 40,000-token SWE episode start at the same moment. Which is more likely to be thrown away by `max_off_policy_steps`, and why?
+8. A token was written with probability 0.2 and the trainer now gives it 0.05. What is the ratio, and does the token change the weights?
