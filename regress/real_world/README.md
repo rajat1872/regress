@@ -146,7 +146,7 @@ untouched-workspace check, and the baselines runner (`noop` 0.0, `replay_known_f
 
 ## Known limits
 
-- **The four tools are too weak for a real repo.** `read_file` returns the first 4,000
+- **The four tools are too weak for a real repo.** `read_file` returns the first 20,000
   characters only, `write_file` replaces a whole file, and there is no search. A model can't
   read or safely edit most cli/cli files. Model baselines on this split would measure the tools,
   not the model, until the harness gets ranged reads, an edit tool and a search tool.

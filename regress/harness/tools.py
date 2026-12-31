@@ -18,6 +18,9 @@ from pathlib import Path
 from regress.grader.grade import run_go_tests
 
 MAX_OBSERVATION_CHARACTERS = 4000
+# write_file replaces whole files, so a read must show the whole file or the rewrite drops its tail.
+# shortcut: files over this are still cut; add ranged reads and an edit tool before using bigger repos.
+MAX_READ_CHARACTERS = 20_000
 MAX_FILES_PER_READ = 5
 MAX_WRITE_BYTES = 200_000
 VISIBLE_TEST_TIMEOUT_SECONDS = 60
@@ -53,7 +56,7 @@ class WorkspaceTools:
         target = self._resolve_inside_workspace(path)
         if not target.is_file():
             raise ToolError(f"no such file: {path}")
-        return truncate(target.read_text(errors="replace"))
+        return truncate(target.read_text(errors="replace"), MAX_READ_CHARACTERS)
 
     def read_files(self, paths: list[str]) -> str:
         if len(paths) > MAX_FILES_PER_READ:

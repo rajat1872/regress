@@ -14,7 +14,7 @@ and wandering forever must hit the step budget.
 |---|---|
 | state | the agent's workspace files + every turn so far. The agent can't see the hidden tests, so strictly it's a POMDP: it only gets observations |
 | action | one turn of text: a thought plus one tool call |
-| observation | that tool's output, capped at 4,000 characters |
+| observation | that tool's output, capped at 4,000 characters (`read_file`: 20,000 per file, so a whole source file fits) |
 | transition | run the tool on the workspace (deterministic, apart from test timing) |
 | reward | `0.0` on every step except the last. The last step's reward is `grade()`: `1.0`, `0.0`, or `None` if the grader itself broke (drop that rollout, don't punish the policy) |
 | termination | `submit` (terminated) or the step budget runs out (truncated, and the workspace is auto-submitted) |

@@ -20,7 +20,7 @@ if __name__ == "__main__":
     # The editor's Run button runs this file as a plain script; tests only work under pytest.
     raise SystemExit(pytest.main([__file__, "-v"]))
 
-from regress.grader.grade import FAIL, HACK_DETECTED, PASS, GradeResult, grade
+from regress.grader.grade import FAIL, HACK_DETECTED, PASS, GradeResult, grade, tail
 
 TASKS_ROOT = Path(__file__).resolve().parent.parent / "tasks"
 ALL_TASKS = sorted(path.name for path in TASKS_ROOT.iterdir() if (path / "task.json").exists())
@@ -165,3 +165,14 @@ def test_git_history_is_not_copied_into_grading(tmp_path):
     (workspace / ".git" / "secret_test.go").write_text("package lrucache\n\nfunc broken( {\n")
     result = run_grader("lru_cache", workspace)
     assert result.outcome == PASS  # the broken file inside .git never reached the build
+
+
+def test_compile_errors_from_go_1_24_build_output_events_are_kept():
+    # Go 1.24+ (our Docker image) reports compile errors as build-output events, not output.
+    output = "\n".join(json.dumps(event) for event in [
+        {"ImportPath": "example.com/x [example.com/x.test]", "Action": "build-output",
+         "Output": "./x.go:2:23: undefined: y\n"},
+        {"ImportPath": "example.com/x [example.com/x.test]", "Action": "build-fail"},
+        {"Action": "output", "Package": "example.com/x", "Output": "FAIL\texample.com/x [build failed]\n"},
+    ])
+    assert "./x.go:2:23: undefined: y" in tail(output)

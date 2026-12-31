@@ -216,7 +216,8 @@ def tail(text: str, max_lines: int = 15) -> str:
         if line.startswith("{"):
             try:
                 event = json.loads(line)
-                if event.get("Action") == "output":
+                # Go 1.24+ sends compile errors as "build-output" events.
+                if event.get("Action") in ("output", "build-output"):
                     plain_lines.append(event.get("Output", "").rstrip())
                 continue
             except json.JSONDecodeError:
