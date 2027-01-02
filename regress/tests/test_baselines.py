@@ -52,6 +52,19 @@ def test_report_numbers_and_buckets_come_from_model_rows_only():
     assert "| unsolved | 1 | task_y |" in render_markdown(report)
 
 
+def test_report_scores_topped_up_tasks_on_their_first_tries_only():
+    # task_x passed its first 4, so the top-up ran 4 more that failed; task_y was mixed and got no top-up.
+    rows = ([{"policy": "model:a", "task_id": "task_x", "sample": i, "reward": float(i < 4), "steps": 5}
+             for i in range(8)]
+            + [{"policy": "model:a", "task_id": "task_y", "sample": i, "reward": float(i < 2), "steps": 5}
+               for i in range(4)])
+    report = build_report(rows)
+    model = report["policies"]["model:a"]
+    assert model["k"] == 4
+    assert model["metrics"]["pass@1"] == pytest.approx((4 / 4 + 2 / 4) / 2)   # all 8 would give 0.5
+    assert report["per_task"]["task_x"]["model:a"] == (4, 8)                 # difficulty still uses every try
+
+
 def test_report_without_model_rows_says_so():
     rows = [{"policy": "noop", "task_id": "task_x", "sample": 0, "reward": 0.0, "steps": 1}]
     assert "No `model:` rollouts yet" in render_markdown(build_report(rows))
