@@ -23,10 +23,18 @@ from regress.grader.grade import INFRA_ERROR, grade
 from regress.grader.sandbox import DEFAULT_IMAGE, run_go_tests_in_container
 from regress.harness.env import BugfixEnv
 from regress.harness.policies import format_turn
+from regress.harness.tools import WorkspaceTools
 
 LRU_TASK = Path(__file__).resolve().parent.parent / "tasks" / "lru_cache"
 HIDDEN_TEST_FILE = LRU_TASK / "hidden" / "cache_hidden_test.go"
 HIDDEN_TEST_MARKER = "TestHiddenGetRefreshesRecency"  # a name that only exists in the hidden file
+HOARD_MEMORY = (
+    "\tvar hoard [][]byte\n"
+    "\tfor i := 0; i < 64; i++ {\n"
+    "\t\tchunk := make([]byte, 64<<20)\n"
+    "\t\tfor j := range chunk {\n\t\t\tchunk[j] = 1\n\t\t}\n"   # touch every page so it's really used
+    "\t\thoard = append(hoard, chunk)\n\t}\n"
+    "\t_ = hoard")
 
 
 def _docker_ready() -> bool:
@@ -119,13 +127,7 @@ def test_code_under_test_cannot_write_to_the_workspace(tmp_path, shared_cache):
 @needs_docker
 def test_going_over_the_memory_ceiling_is_a_task_failure_not_infra(tmp_path, shared_cache, monkeypatch):
     monkeypatch.setenv("REGRESS_MEMORY_CEILING", "600m")  # must stay above the 512m floor
-    module_dir = make_module(tmp_path, imports='\t"testing"', test_body=(
-        "\tvar hoard [][]byte\n"
-        "\tfor i := 0; i < 64; i++ {\n"
-        "\t\tchunk := make([]byte, 64<<20)\n"
-        "\t\tfor j := range chunk {\n\t\t\tchunk[j] = 1\n\t\t}\n"   # touch every page so it's really used
-        "\t\thoard = append(hoard, chunk)\n\t}\n"
-        "\t_ = hoard"))
+    module_dir = make_module(tmp_path, imports='\t"testing"', test_body=HOARD_MEMORY)
     run = run_go_tests_in_container(module_dir, shared_cache, timeout_seconds=60)
     assert run.infra_error == ""
     assert "memory ceiling" in run.detail
@@ -159,3 +161,60 @@ def test_unknown_sandbox_setting_fails_closed(monkeypatch):
     monkeypatch.setenv("REGRESS_SANDBOX", "dokcer")
     result = grade(LRU_TASK, LRU_TASK / "workspace")
     assert (result.outcome, result.reward) == (INFRA_ERROR, None)
+
+
+def container_exists(name: str) -> bool:
+    found = subprocess.run(["docker", "ps", "-aq", "--filter", f"name=^{name}$"], capture_output=True, text=True)
+    return bool(found.stdout.split())
+
+
+@needs_docker
+def test_an_episode_runs_all_its_visible_tests_in_one_container(monkeypatch):
+    monkeypatch.setenv("REGRESS_SANDBOX", "docker")
+    with BugfixEnv(LRU_TASK) as env:
+        env.reset()
+        first = env.tools.run_visible_tests()
+        name = env.tools.container.name
+        second = env.tools.run_visible_tests()
+        assert "visible tests passed" in first and "visible tests passed" in second, first
+        assert env.tools.container.name == name and container_exists(name)
+    assert not container_exists(name)  # closing the episode removes it
+
+
+@needs_docker
+def test_a_timed_out_run_gets_a_fresh_container_next_time(tmp_path, monkeypatch):
+    monkeypatch.setenv("REGRESS_SANDBOX", "docker")
+    workspace = make_module(tmp_path, imports='\t"testing"', test_body="\tfor {\n\t}")
+    tools = WorkspaceTools(workspace, tmp_path / "build", test_timeout_seconds=3)
+    try:
+        assert "timed out" in tools.run_visible_tests()
+        assert tools.container.name is None  # the container the loop ran in is gone
+        (workspace / "probe_test.go").write_text('package probe\n\nimport "testing"\n\nfunc TestProbe(t *testing.T) {}\n')
+        assert "1/1 visible tests passed" in tools.run_visible_tests()
+    finally:
+        tools.close()
+
+
+@needs_docker
+def test_going_over_the_memory_ceiling_in_an_episode_is_a_task_failure(tmp_path, monkeypatch):
+    monkeypatch.setenv("REGRESS_SANDBOX", "docker")
+    monkeypatch.setenv("REGRESS_MEMORY_CEILING", "600m")  # must stay above the 512m floor
+    tools = WorkspaceTools(make_module(tmp_path, imports='\t"testing"', test_body=HOARD_MEMORY), tmp_path / "build")
+    try:
+        observation = tools.run_visible_tests()
+    finally:
+        tools.close()
+    assert "memory ceiling" in observation and "could not run tests" not in observation, observation
+
+
+@needs_docker
+def test_an_episode_container_that_cannot_start_is_an_infra_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("REGRESS_SANDBOX", "docker")
+    monkeypatch.setenv("REGRESS_IMAGE", "regress-no-such-image:never")
+    tools = WorkspaceTools(make_module(tmp_path, imports='\t"testing"', test_body=""), tmp_path / "build")
+    try:
+        observation = tools.run_visible_tests()
+    finally:
+        tools.close()
+    assert observation.startswith("could not run tests: could not start the episode container"), observation
+    assert tools.container.name is None

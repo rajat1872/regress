@@ -195,9 +195,10 @@ below closes it.
 ## Sandbox (Day 4)
 
 Every `go test` run (the agent's `run_visible_tests`, the grader's hidden-test
-run, and the factory's mutant checks) goes through one function,
-`run_go_tests`. Set `REGRESS_SANDBOX=docker` and that function starts a
-fresh container for the run instead of a local process:
+run, and the factory's mutant checks) is sandboxed the same way. Set
+`REGRESS_SANDBOX=docker` and `run_go_tests` starts a fresh container for each
+grade and factory check instead of a local process; the agent's runs share one
+container per episode, with the same flags (below):
 
 ```
 docker run --network none --read-only --tmpfs /tmp \
@@ -216,6 +217,16 @@ docker run --network none --read-only --tmpfs /tmp \
 | `--pids-limit 256` | fork bombs |
 | `--memory 2g` (ceiling) vs `--memory-reservation 512m` (floor) | see below |
 | `docker rm -f` in a `finally` | a timed-out run leaving a container spinning (killing the `docker` client doesn't stop the container) |
+
+**One container per episode for the agent's runs.** Starting a container cost about 0.4 s of
+each `run_visible_tests` call, so an episode now keeps one (`EpisodeContainer` in
+[`grader/sandbox.py`](grader/sandbox.py)): it starts on the first run with the same flags plus
+`--init`, mounts only a folder of per-run copies read-only at `/runs`, and each run is a
+`docker exec ... timeout -s KILL <timeout + 15> go test`. A run that times out or hits the memory
+ceiling gets its container removed, so the next run starts clean; closing the episode removes it.
+On `lru_cache` a visible-test run went from a median 0.96 s to 0.39 s. Grading and the factory's
+checks still get a fresh container every time, so the hidden tests never enter a container the
+agent's code ran in.
 
 ```bash
 REGRESS_SANDBOX=docker python -m regress.harness.run_episode --all
@@ -274,9 +285,10 @@ Only the two `go test` boxes change:
 
 ```
 run_visible_tests  (any turn)
-  workspace ──copy──▶ /tmp/visible_tests_y/module/
-  fresh container: its whole world is that folder, mounted read-only as /workspace,
-  plus the Go toolchain. No network. The agent's code can:
+  workspace ──copy──▶ /tmp/visible_test_runs_x/<run id>/
+  the episode's container (started on the first run, reused after): its whole world
+  is that folder of copies, mounted read-only as /runs, plus the Go toolchain.
+  No network. The agent's code can:
     read  ./cache_hidden_test.go                    not there
     read  <repo>/regress/tasks/...            not there: the path doesn't exist inside
     write anywhere the agent's tools can read       no
