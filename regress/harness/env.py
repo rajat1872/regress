@@ -180,6 +180,8 @@ class BugfixEnv:
         return self._maybe_truncate(observation, info)
 
     def close(self) -> None:
+        if self.tools is not None:
+            self.tools.close()
         if self._scratch_dir is not None:
             shutil.rmtree(self._scratch_dir, ignore_errors=True)
             self._scratch_dir = None

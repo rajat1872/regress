@@ -11,11 +11,13 @@ would blow the policy's context window and let one tool call dominate a step.
 
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 from pathlib import Path
 
 from regress.grader.grade import run_go_tests
+from regress.grader.sandbox import EpisodeContainer
 
 MAX_OBSERVATION_CHARACTERS = 4000
 # write_file replaces whole files, so a read must show the whole file or the rewrite drops its tail.
@@ -37,6 +39,9 @@ class WorkspaceTools:
         # A real repo runs only its task's packages, with that task's (longer) timeout.
         self.test_packages = test_packages
         self.test_timeout_seconds = test_timeout_seconds
+        # Under the Docker sandbox one container serves all of an episode's test runs.
+        self.container = (EpisodeContainer(build_cache_root / "gocache")
+                          if os.environ.get("REGRESS_SANDBOX") == "docker" else None)
         # One Go build cache per episode, kept outside the workspace. Reusing it across this
         # episode's test runs saves ~10s per run; it is never shared with another episode
         # or with the grader, so agent-compiled code can't poison anyone else's build.
@@ -74,11 +79,14 @@ class WorkspaceTools:
         return f"wrote {len(encoded)} bytes to {path}"
 
     def run_visible_tests(self) -> str:
-        # Run on a throwaway copy so a test run can't leave files behind in the workspace.
-        with tempfile.TemporaryDirectory(prefix="visible_tests_") as scratch:
-            module_copy = Path(scratch) / "module"
-            shutil.copytree(self.workspace, module_copy)
-            run = run_go_tests(module_copy, self.build_cache_root, self.test_timeout_seconds, self.test_packages)
+        if self.container is not None:
+            run = self.container.run_go_tests(self.workspace, self.test_timeout_seconds, self.test_packages)
+        else:
+            # Run on a throwaway copy so a test run can't leave files behind in the workspace.
+            with tempfile.TemporaryDirectory(prefix="visible_tests_") as scratch:
+                module_copy = Path(scratch) / "module"
+                shutil.copytree(self.workspace, module_copy)
+                run = run_go_tests(module_copy, self.build_cache_root, self.test_timeout_seconds, self.test_packages)
 
         if run.infra_error:
             return f"could not run tests: {run.infra_error}"
@@ -89,6 +97,10 @@ class WorkspaceTools:
         passed = sum(status == "pass" for status in run.status_by_test.values())
         summary_lines.append(f"{passed}/{len(run.status_by_test)} visible tests passed")
         return truncate("\n".join(summary_lines))
+
+    def close(self) -> None:
+        if self.container is not None:
+            self.container.close()
 
     def _resolve_inside_workspace(self, path: str) -> Path:
         # resolve() follows "..", and symlinks, so the containment check sees the real target.

@@ -79,8 +79,8 @@ The grader still deletes `probe_test.go` at grading time, but by then the
 agent has read the answers.
 
 **Fixed on Day 4**: with `REGRESS_SANDBOX=docker`, every `go test` runs in a
-fresh container that mounts only the module under test, read-only, with no
-network. The hidden tests and other episodes aren't on that filesystem, and
+container that mounts only copies of the module under test, read-only, with no
+network (the agent's runs share one container per episode; grading gets a fresh one). The hidden tests and other episodes aren't on that filesystem, and
 `leak.txt` can't be written back. `tests/test_sandbox.py` runs this exact probe
 twice: it leaks with `local` and gets nothing with `docker`. The default is still
 `local`, so this hole is open unless you turn the sandbox on. See
