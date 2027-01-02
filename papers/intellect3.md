@@ -331,6 +331,154 @@ With thousands of sandboxes, every command in the naive path queues at steps 1 a
 queue, not the command itself, is what pushed each command to about 2.5 s. The new path never
 touches the Kubernetes API, so commands no longer queue behind each other.
 
+#### Deep dive: how the pieces work
+
+Facts from the paper are marked (paper); the rest is general Linux and Kubernetes background.
+
+**A "command"** is anything a rollout runs inside its sandbox: the agent's tool calls (`ls`,
+`cat main.py`, `sed -i ...`, `pytest`, `go test ./...`) and the environment's own setup and grading
+commands. A 200-turn SWE episode makes about 200 of them. At 2.5 s each that is about 8 minutes of
+waiting per rollout, while the inference GPUs wait for tool results.
+
+**A container is a normal Linux process with two kinds of limits.** Namespaces decide what it can
+*see*; cgroups decide how much it can *use*.
+
+| namespace | hides |
+|---|---|
+| pid | other processes |
+| mount | the host's files |
+| net | network interfaces |
+| uts | the hostname |
+| ipc, user, cgroup | shared memory, user ids, the resource tree |
+
+Every container on a machine shares **one Linux kernel**. `docker exec`, `kubectl exec` and
+`nsenter` all do the same thing underneath: start a process and put it into an existing
+container's namespaces.
+
+**Kubernetes in seven pieces.**
+
+| piece | job |
+|---|---|
+| node | one machine |
+| pod | the smallest unit: containers that share a network and, optionally, a process list |
+| kubelet | the agent on each node that starts and stops its pods |
+| container runtime | creates containers: `runc` normally, `runsc` for gVisor |
+| API server | the front desk: every create, delete, status check and exec passes through it |
+| etcd | the front desk's ledger, where cluster state is stored |
+| Service + CoreDNS | stable names and addresses for pods |
+
+**Why `kubectl exec` broke (paper).** It upgrades an HTTP request to a WebSocket that the API server
+proxies to the node's kubelet. Each API operation is persisted in etcd behind write locks, and at
+thousands of sandboxes a command took about 2.5 s: "fundamentally unscalable". (Stock Kubernetes
+streams an exec rather than storing it, as far as I know; either way every command from every
+sandbox queues at one shared front desk.)
+
+**The fix, piece by piece.**
+
+- **Rust gateway (paper):** a small HTTP API, "run this command in sandbox 4711". Kubernetes only
+  creates and deletes sandboxes; it never sees individual commands.
+- **Headless Service plus a custom CoreDNS (paper):** a normal Service gives a group of pods one
+  virtual IP and load-balances across them, useless when a command must reach one exact pod. A
+  headless Service (`clusterIP: None`) makes DNS return each pod's own IP. Sandboxes come and go all
+  the time, so DNS records churn; hence the high-throughput CoreDNS setup.
+- **Privileged sidecar plus `nsenter` (paper):** a second container in each pod, the execution
+  agent, runs each command inside the sandbox container's namespaces (demo below).
+- **Readiness without the control plane (paper):** the sidecar sends a webhook to the training side
+  when it's up, instead of anyone polling pod status through the API server. Kopf (a Python
+  framework for Kubernetes operators) handles errors and cleanup.
+
+This is the control plane / data plane split: the API server is the control plane (set things up),
+the gateway and sidecars are the data plane (carry every request), like a service mesh's
+control plane and its per-pod proxies.
+
+**Demo: the sidecar trick in plain Docker.** Two containers: a target with its own hostname, no
+network and a file the agent wrote, and a sidecar that shares only the target's process list
+(`--pid=container:...`; in Kubernetes, `shareProcessNamespace: true`).
+
+```bash
+docker run -d --name demo-target --hostname sandbox-T --network none golang:1.26-bookworm sleep 300
+docker exec demo-target sh -c 'mkdir -p /workspace && echo "the agent wrote this" > /workspace/main.go'
+docker run --rm --pid=container:demo-target --privileged golang:1.26-bookworm sh -c '
+  hostname; ls /workspace || true
+  nsenter --target 1 --uts --mount --net --ipc -- sh -c "hostname; cat /workspace/main.go; ls /sys/class/net"'
+docker rm -f demo-target
+```
+
+| the sidecar saw | why |
+|---|---|
+| its own hostname, no `/workspace` | its own uts and mount namespaces |
+| the target's `sleep` as PID 1 | the shared process list |
+| after `nsenter`: `sandbox-T`, the agent's file, only `lo` | `nsenter` opened `/proc/1/ns/*` and called `setns()` for each, then ran the command inside |
+
+**Why the sidecar must be privileged: tested, not assumed.**
+
+| sidecar started with | result |
+|---|---|
+| no extra powers | `reassociate to namespace 'ns/uts' failed: Operation not permitted` |
+| only `--cap-add SYS_ADMIN` | works |
+| `--privileged` | works |
+
+Joining another process's namespaces with `setns()` needs the `CAP_SYS_ADMIN` capability, which
+Docker and Kubernetes drop by default (it also allows mounting filesystems). The catch: a command
+started through `nsenter` **inherits the sidecar's powers**. In the test, the target's own process
+had Docker's usual 11 capabilities, the command run through `nsenter` had all 41 as root, and after
+`setpriv --reuid=65534 --regid=65534 --clear-groups --inh-caps=-all --bounding-set=-all` it had 0
+as `nobody`. So a careful sidecar drops its powers before running model code.
+
+**gVisor (paper: the runtime is gVisor; details from gVisor's docs).** The Sentry is a kernel
+written in Go that runs in user space and reimplements Linux's system calls, memory, filesystems,
+networking, processes and namespaces; a Gofer helper does the file access. System calls are caught
+with seccomp ("systrap", the default) or KVM, and gVisor says it "never passes through any system
+call to the host". A pod's containers run in one gVisor sandbox, and gVisor lists `setns` as fully
+supported, so the sidecar's `nsenter` is handled by the Sentry and the host kernel never sees it.
+That is probably what makes a privileged sidecar acceptable: its powers are checked by the Sentry,
+so a command that inherits them can still only reach the host by breaking gVisor first (my reading;
+neither source says what `privileged: true` becomes under gVisor).
+
+| runtime | isolation | cost |
+|---|---|---|
+| runc | namespaces; shares the host kernel | fastest, weakest |
+| gVisor | a user-space kernel between the program and the host | slower system-call-heavy work (compiling, file I/O); strong |
+| microVM (Firecracker, Kata) | a separate guest kernel on a hypervisor | heaviest start and memory; strongest |
+
+**Cold starts (paper).** A private registry streams images: a sandbox starts once the chunks its
+entrypoint needs have arrived, and the rest streams in the background, so any image cold-starts in
+under 10 s. Warm pools keep sandboxes for standard images already running, so acquiring one is
+effectively instant.
+
+**256 sandboxes per node and QoS (paper: custom autoscaler, bin-packing scheduler, Burstable QoS).**
+Each container in Kubernetes can set two numbers per resource: a **request** (the guaranteed floor
+the scheduler reserves) and a **limit** (the hard ceiling). The QoS class follows from them:
+
+| class | set how | under pressure |
+|---|---|---|
+| Guaranteed | request = limit, for CPU and memory | never squeezed below its share; evicted last |
+| Burstable | a request below the limit | gets its floor, may use more when the node has spare; evicted before Guaranteed if over its request |
+| BestEffort | nothing set | uses leftovers; evicted first |
+
+CPU over the limit is throttled (slowed); memory over the limit is killed. Burstable fits
+sandboxes: most of the time they wait for the model, so small requests let 256 fit by the
+scheduler's arithmetic, and the limit lets a busy one compile quickly. Made-up example: on a
+64-CPU node, 256 sandboxes requesting 0.25 CPU each fill the node exactly; with a limit of 2 CPUs
+each, all of them compiling at once would want 512 CPUs and everyone slows down. That is the
+infra-noise risk, the same lesson as our `vf-validate` run (0/15 with every task at once, 15/15 two
+at a time). regress's Docker sandbox is the Docker version of Burstable: `--memory-reservation 512m`
+is the floor, `--memory 2g` the ceiling.
+
+**Compared with regress.**
+
+| | regress | Prime Sandboxes |
+|---|---|---|
+| lifetime | one container per episode for the agent's test runs (`EpisodeContainer`), a fresh one per grade | one long-lived pod per rollout |
+| what runs inside | `go test` only; file reads and writes happen on the host folder | every command |
+| isolation | runc plus hardening: no network, read-only root, `cap-drop ALL`, `no-new-privileges`, user `nobody`, memory, CPU and process limits | gVisor plus network policies |
+| command path | docker CLI → Docker daemon → `docker exec` | gateway → sidecar → `nsenter` |
+| scale | one machine | thousands of sandboxes |
+
+Keeping one container per episode cut a visible-test run on `lru_cache` from a median 0.96 s to
+0.39 s on Docker Desktop; grading still gets its own fresh container, so the hidden tests never
+enter the container the agent's code ran in.
+
 ### 9. Compute (Section 2.4)
 
 512 H200 GPUs over 64 nodes, InfiniBand, Slurm. The RL run used
