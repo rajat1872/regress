@@ -53,14 +53,36 @@ Everything below is how they keep that loop busy.
 
 ## How it works
 
+```mermaid
+flowchart LR
+    hub["Environments Hub<br/>published environment packages"]
+    subgraph module["Environment module (installed Python package)"]
+        direction TB
+        dataset["dataset<br/>prompts + answers or tests"]
+        rollout["rollout<br/>the multi-turn loop"]
+        rubric["rubric<br/>weighted reward functions"]
+        entry["entry point<br/>load_environment()"]
+    end
+    subgraph primerl["prime-rl"]
+        orch["Orchestrator, one CPU process<br/>runs rollouts, scores them with the rubric,<br/>turns rewards into advantages"]
+        infer["Inference pool<br/>vLLM, 44 GPU nodes"]
+        train["Trainer<br/>FSDP2, 16 GPU nodes"]
+    end
+    sandbox["Prime Sandboxes<br/>run model code and tests"]
+
+    hub -- "prime env install" --> module
+    orch -- "imports it by name" --> entry
+    orch -- "prompt + chat so far" --> infer
+    infer -- "tokens + logprobs" --> orch
+    orch -- "tool calls, test runs" --> sandbox
+    sandbox -- "output" --> orch
+    orch -- "batch: rollouts + advantages" --> train
+    train -.->|"new weights, loaded mid-answer"| infer
 ```
- Environments Hub ──install──> environment module (dataset + rollout + rubric + entry point)
-                                        │
-   prime-rl orchestrator ──loads by module name──┘
-        │  sends prompts, gets back rollouts with rewards, token ids, logprobs
-        ├──> inference GPUs (vLLM)  ──── code / SWE tool calls ───> Prime Sandboxes
-        └──> trainer GPUs (FSDP 2)  ──── new weights pushed to inference mid-generation
-```
+
+The author writes only the module. prime-rl imports it by name, so a new environment needs no
+trainer code. The dashed arrow is what makes training asynchronous: new weights reach inference
+while answers are still being written (section 3).
 
 ### 1. prime-rl has three parts, on separate machines (Section 2.1.1)
 
