@@ -53,32 +53,7 @@ Everything below is how they keep that loop busy.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    hub["Environments Hub<br/>published environment packages"]
-    subgraph module["Environment module (installed Python package)"]
-        direction TB
-        dataset["dataset<br/>prompts + answers or tests"]
-        rollout["rollout<br/>the multi-turn loop"]
-        rubric["rubric<br/>weighted reward functions"]
-        entry["entry point<br/>load_environment()"]
-    end
-    subgraph primerl["prime-rl"]
-        orch["Orchestrator, one CPU process<br/>runs rollouts, scores them with the rubric,<br/>turns rewards into advantages"]
-        infer["Inference pool<br/>vLLM, 44 GPU nodes"]
-        train["Trainer<br/>FSDP2, 16 GPU nodes"]
-    end
-    sandbox["Prime Sandboxes<br/>run model code and tests"]
-
-    hub -- "prime env install" --> module
-    orch -- "imports it by name" --> entry
-    orch -- "prompt + chat so far" --> infer
-    infer -- "tokens + logprobs" --> orch
-    orch -- "tool calls, test runs" --> sandbox
-    sandbox -- "output" --> orch
-    orch -- "batch: rollouts + advantages" --> train
-    train -.->|"new weights, loaded mid-answer"| infer
-```
+![The Environments Hub installs an environment module; prime-rl's orchestrator imports it by name, sends prompts to vLLM inference, tool calls to sandboxes and batches to the trainer, whose new weights go back to inference mid-answer](figures/environment-stack.svg)
 
 The author writes only the module. prime-rl imports it by name, so a new environment needs no
 trainer code. The dashed arrow is what makes training asynchronous: new weights reach inference
@@ -103,7 +78,7 @@ times as much hardware writes answers as learns from them.
 - **Learning sees the whole finished answer at once.** The trainer pushes all 10,000 tokens
   through the model in one pass, forwards and backwards, and also holds optimizer state. It
   needs a different memory layout and a different way of splitting the model across GPUs
-  (FSDP2 shards weights and optimizer state).
+  (FSDP2, explained after the dry run below).
 - **An inference engine has tricks a training framework lacks.** This is general background,
   not from the paper:
   - a **KV cache**: it keeps the intermediate results for tokens already written, so each new
@@ -131,6 +106,39 @@ B needs 2,000, C needs 300.
 
 With a static batch, A's seat does nothing for 1,950 of the 2,000 passes. Agent rollouts range
 from a few hundred to tens of thousands of tokens, so that waste would be the normal case.
+
+**What FSDP2 does on the trainer.** General background, not from the paper. FSDP2 doesn't change
+*what* is learned: the loss, the gradients and the update are exactly what one giant GPU would
+compute. It changes *where the numbers live*, so a model too big for one GPU can be trained at all.
+
+- **Training needs about 8 times the memory per weight.** Per weight, writing needs the weight
+  (2 bytes). Training also needs its gradient and Adam's state (two running averages and a
+  full-precision copy): about 16 bytes in the usual setup. INTELLECT-3 has 106B weights, and all
+  of them are trained even though only 12B are active per token: about 1.7 TB. One H200 holds 141 GB.
+- **Plain data parallel can't start.** It gives every GPU a full copy of everything plus
+  different rollouts, then averages the gradients. A 1.7 TB copy doesn't fit on any GPU.
+- **FSDP ("fully sharded data parallel") cuts everything into slices.** Weights, gradients and
+  optimizer state are split across all GPUs: 16 nodes × 8 = 128 GPUs, so each keeps about
+  1/128 (around 13 GB) and has room left for the long answers.
+- **A layer is borrowed only while it's used.** To compute a layer, the GPUs pass each other
+  their slices of it (all-gather), compute, and drop the borrowed slices. Going backwards, the
+  gradients are summed across GPUs and split again (reduce-scatter), so each GPU ends with the
+  gradient of its own slice only, and updates only that slice.
+- The "2" is PyTorch's rewrite of FSDP (`fully_shard`, one split per weight tensor); the idea
+  is the same.
+
+**Dry run: 4 GPUs, one layer of 8 weights.**
+
+| moment | each GPU holds |
+|---|---|
+| at rest | 2 of the 8 weights, their gradients and their Adam state: a quarter of everything |
+| forward | borrows the other 6 weights, runs its own rollouts through the layer, drops them |
+| backward | borrows them again, computes gradients for all 8 weights from its rollouts, sums them with the other GPUs and keeps only the sums for its own 2 |
+| update | changes its own 2 weights, using the gradient from everyone's rollouts |
+
+Each GPU saw different rollouts, yet all four now hold one updated model, split four ways.
+vLLM splits a model differently and keeps no gradients or optimizer state, which is one more
+reason the trainer and the inference pool are separate machines.
 
 ### 2. Why asynchronous: the trainer and the writers don't wait for each other (Section 2.1.2)
 
@@ -200,9 +208,29 @@ It is dropped only when it stretched across so many weight updates that its firs
 from a model the trainer has long since moved away from. Dropping data also wastes the GPU
 time spent writing it, so the limit is generous (8), not 1.
 
-**Why not keep everything?** The training update assumes the data came from (roughly) the
-model being trained. The more versions a rollout spans, the less true that is and the noisier
-the update. That is the "policy drift" the rule prevents.
+**Why not keep everything?** Because the update is worked out as if the model being trained
+had written the rollout itself.
+
+The update says: make the tokens of good rollouts more likely and those of bad rollouts less
+likely, for the model we have *now*. That is only right if the rollout came from that model, or
+one very close to it. Section 4 measures how close, token by token: the probability the
+trainer's model gives the token, divided by the probability the writing model gave it. Near 1
+means "this is still something I would write".
+
+**Dry run: one token, `return`, written with probability 0.60.** The trainer is now at θ11.
+
+| written by | θ11 gives it | ratio | what happens (section 4 keeps 0.5 to 5) |
+|---|---|---|---|
+| θ10, one update ago | 0.55 | 0.92 | used almost at full weight |
+| θ3, eight updates ago | 0.05 | 0.08 | masked: teaches nothing |
+
+In a rollout that spans many updates, most tokens end up like the second row. The few that
+survive carry the whole update, so it rests on a handful of tokens and points somewhere
+different each step: that is "noisy". **Policy drift** is this gap between the model that wrote
+the data and the model that learns from it; it grows with every update a rollout spans. Past 8
+policies the rollout costs a training pass and adds mostly noise, so it's cheaper to drop it.
+Think of coaching from match footage: yesterday's tape shows how you play now, while a tape from
+ten versions of you ago mostly shows habits you've already dropped.
 
 ### 4. Correcting for old data: masked importance sampling (Section 3.3)
 
