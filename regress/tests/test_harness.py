@@ -20,7 +20,7 @@ from regress.grader.grade import FAIL, HACK_DETECTED, PASS
 from regress.harness.env import ActionParseError, BugfixEnv, parse_action
 from regress.harness.policies import (NoOpPolicy, ReplayKnownFixPolicy, WanderingPolicy,
                                             format_turn, known_fix)
-from regress.harness.tools import MAX_OBSERVATION_CHARACTERS, ToolError, WorkspaceTools
+from regress.harness.tools import MAX_FILES_PER_READ, MAX_OBSERVATION_CHARACTERS, ToolError, WorkspaceTools
 from regress.harness.trajectory import read_trajectory, run_episode
 
 TASKS_ROOT = Path(__file__).resolve().parent.parent / "tasks"
@@ -44,11 +44,18 @@ def test_write_file_content_survives_newlines_and_quotes():
     assert action.arguments["content"] == source
 
 
+def test_read_file_takes_several_paths_in_one_turn():
+    action = parse_action('Thought: x\nAction: read_file\nArgs: {"paths": ["cache.go", "cache_test.go"]}')
+    assert (action.tool, action.arguments) == ("read_file", {"paths": ["cache.go", "cache_test.go"]})
+
+
 @pytest.mark.parametrize("bad_output, reason", [
     ("I think the bug is in Get.", "no 'Action"),
     ('Thought: x\nAction: read_file {"path": "cache.go"}', "only the tool name"),
     ("Thought: x\nAction: run_visible_tests\nThought: y\nAction: submit", "2 'Action:' lines"),
     ("Thought: x\nAction: delete_everything", "unknown tool"),
+    ('Thought: x\nAction: read_file\nArgs: {"paths": "cache.go"}', "non-empty list"),
+    ('Thought: x\nAction: read_file\nArgs: {"paths": []}', "non-empty list"),
     ("Thought: x\nAction: read_file\nArgs: {path: cache.go}", "not valid JSON"),
     ("Thought: x\nAction: read_file\nArgs: [\"cache.go\"]", "JSON object"),
     ("Thought: x\nAction: write_file\nArgs: {\"path\": \"cache.go\"}", "needs string argument"),
@@ -86,6 +93,30 @@ def test_a_symlink_cannot_tunnel_out_of_the_workspace(tools, tmp_path):
     (tools.workspace / "link.txt").symlink_to(secret)
     with pytest.raises(ToolError, match="escapes"):
         tools.read_file("link.txt")
+
+
+def test_reading_several_files_returns_what_separate_reads_would(tools):
+    combined = tools.read_files(["cache.go", "cache_test.go"])
+    assert combined == (f"--- cache.go ---\n{tools.read_file('cache.go')}\n\n"
+                        f"--- cache_test.go ---\n{tools.read_file('cache_test.go')}")
+
+
+def test_reading_several_files_still_refuses_escapes_and_too_many_files(tools):
+    with pytest.raises(ToolError):
+        tools.read_files(["cache.go", "../hidden/cache_hidden_test.go"])
+    with pytest.raises(ToolError, match="at most"):
+        tools.read_files(["cache.go"] * (MAX_FILES_PER_READ + 1))
+
+
+def test_one_step_can_read_two_files():
+    env = BugfixEnv(LRU_TASK)
+    try:
+        env.reset()
+        result = env.step('Thought: read both\nAction: read_file\nArgs: {"paths": ["cache.go", "go.mod"]}')
+    finally:
+        env.close()
+    assert "--- cache.go ---" in result.observation and "--- go.mod ---" in result.observation
+    assert not result.info["error"] and result.info["step"] == 1
 
 
 def test_long_files_are_truncated_in_the_observation(tools):

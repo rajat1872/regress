@@ -32,7 +32,7 @@ Args: {"path": "cache.go", "content": "package lrucache\n..."}
 | tool | args | what it does |
 |---|---|---|
 | `list_files` | none | every file in the workspace |
-| `read_file` | `path` | file contents (capped) |
+| `read_file` | `path`, or `paths` (a list of up to 5) | file contents, each file capped; with `paths`, each file under a `--- name ---` header. One turn is one model request, so reading several files at once saves requests |
 | `write_file` | `path`, `content` | overwrite or create a file (200 KB cap) |
 | `run_visible_tests` | none | `go test` on a copy of the workspace; returns pass/fail **per test name only**, never the test output |
 | `submit` | none | ends the episode; the grader runs; the observation is just "submitted. Episode over." |

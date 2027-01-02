@@ -51,6 +51,7 @@ ACTION_FORMAT_HELP = (
     "Thought: <your reasoning>\n"
     "Action: <one of " + ", ".join(TOOL_ARGUMENTS) + ">\n"
     'Args: <JSON object, e.g. {"path": "cache.go"}; omit for tools with no arguments>\n'
+    'read_file can read several files in one turn: {"paths": ["cache.go", "cache_test.go"]}\n'
     "You get one submit. It ends the episode."
 )
 
@@ -106,7 +107,14 @@ def parse_action(model_output: str) -> ParsedAction:
         if not isinstance(arguments, dict):
             raise ActionParseError("Args must be a JSON object")
 
-    missing = [name for name in TOOL_ARGUMENTS[tool] if not isinstance(arguments.get(name), str)]
+    required = TOOL_ARGUMENTS[tool]
+    if tool == "read_file" and "paths" in arguments:
+        # Every turn is one model request and free tiers count requests, so allow several files per read.
+        paths = arguments["paths"]
+        if not (isinstance(paths, list) and paths and all(isinstance(path, str) for path in paths)):
+            raise ActionParseError('read_file "paths" must be a non-empty list of strings')
+        required = []
+    missing = [name for name in required if not isinstance(arguments.get(name), str)]
     if missing:
         raise ActionParseError(f"{tool} needs string argument(s): {', '.join(missing)}")
 
@@ -186,6 +194,8 @@ class BugfixEnv:
         if action.tool == "list_files":
             return self.tools.list_files()
         if action.tool == "read_file":
+            if "paths" in action.arguments:
+                return self.tools.read_files(action.arguments["paths"])
             return self.tools.read_file(action.arguments["path"])
         if action.tool == "write_file":
             return self.tools.write_file(action.arguments["path"], action.arguments["content"])
