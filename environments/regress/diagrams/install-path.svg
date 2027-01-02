@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="340" style="color:#14110f" viewBox="0 0 1000 340" role="img" aria-label="prime env push builds the regress-env wheel from environments/regress and uploads it to the Hub; prime env install fetches it; pip also fetches verifiers and the regress package pinned to commit 30f2366 from GitHub; vf-validate, vf-run and prime-rl then import regress_env.">
+<defs><style>
+:root{--bg:#ffffff;--ink:#14110f;--mute:#5b6170;--acc:#1d2bd8;--box:#f3f4f8;--sub:#ffffff;--rule:#d9dce4}
+.bx{fill:var(--box);stroke:currentColor;stroke-width:1.2}
+.sb{fill:var(--sub);stroke:var(--rule);stroke-width:1.2}
+.dash{stroke-dasharray:6 5}
+.t{font-size:15px;font-weight:600;fill:currentColor}
+.t2{font-size:13px;font-weight:600;fill:currentColor}
+.s{font-size:12px;fill:var(--mute)}
+.lb{font-size:12px;fill:currentColor}
+.la{font-size:12px;font-weight:600;fill:var(--acc)}
+.ln{stroke:currentColor;stroke-width:1.5;fill:none}
+.ac{stroke:var(--acc);stroke-width:2}
+.life{stroke:var(--rule);stroke-width:1.5;stroke-dasharray:4 5}
+.af{fill:var(--acc)}
+.cf{fill:currentColor}
+.mid{text-anchor:middle}.end{text-anchor:end}text{font-family:Inter,Helvetica,Arial,sans-serif}</style>
+<marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="cf"/></marker>
+</defs><rect width="1000" height="340" fill="#ffffff"/>
+
+<rect class="bx" x="20" y="30" width="240" height="150" rx="10"/>
+<text class="t mid" x="140" y="62">This repo</text>
+<text class="s mid" x="140" y="84">environments/regress/</text>
+<text class="lb mid" x="140" y="112">package regress-env 0.1.0</text>
+<text class="lb mid" x="140" y="134">needs verifiers ≥ 0.5.1</text>
+<text class="lb mid" x="140" y="156">needs regress @ 30f2366</text>
+<line class="ln" x1="260" y1="105" x2="378" y2="105" marker-end="url(#m2)"/>
+<text class="lb mid" x="320" y="96">prime env push</text>
+<text class="s mid" x="320" y="124">builds a wheel</text>
+
+<rect class="bx dash" x="380" y="30" width="240" height="150" rx="10"/>
+<text class="t mid" x="500" y="62">Environments Hub</text>
+<text class="s mid" x="500" y="84">&lt;owner&gt;/regress-env 0.1.0</text>
+<text class="lb mid" x="500" y="124">one wheel per version</text>
+<text class="la mid" x="500" y="156">not pushed yet</text>
+<line class="ln" x1="620" y1="105" x2="738" y2="105" marker-end="url(#m2)"/>
+<text class="lb mid" x="680" y="96">prime env install</text>
+<text class="s mid" x="680" y="124">pip install</text>
+
+<rect class="bx" x="740" y="30" width="240" height="190" rx="10"/>
+<text class="t mid" x="860" y="62">Your machine or trainer</text>
+<text class="lb mid" x="860" y="92">regress_env · the module</text>
+<text class="lb mid" x="860" y="114">verifiers · the library</text>
+<text class="lb mid" x="860" y="136">regress · 72 tasks + grader</text>
+<text class="s mid" x="860" y="172">vf-validate, vf-run, prime-rl:</text>
+<text class="s mid" x="860" y="192">import regress_env → RegressTaskset</text>
+
+<rect class="bx" x="380" y="250" width="240" height="80" rx="10"/>
+<text class="t mid" x="500" y="282">GitHub</text>
+<text class="s mid" x="500" y="304">regress at commit 30f2366</text>
+<path class="ln" d="M620,290 H860 V222" marker-end="url(#m2)"/>
+<text class="lb mid" x="740" y="282">pip fetches the pinned commit</text>
+</svg>

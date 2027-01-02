@@ -47,8 +47,8 @@ rollouts per task, `--runtime.type docker|prime`, `--env.agent.scoring.mode isol
 ### Sample outputs
 [`outputs/`](outputs/): 5 tasks × 3 rollouts × 2 scripted policies (`noop`, `replay_known_fix`),
 run through the repo's local sandbox, not a model: noop 0/15, replay_known_fix 15/15
-([RESULTS.md](outputs/RESULTS.md)). Model numbers (Nemotron 3.5 Super, pass@1 0.83, pass^4 0.47 on
-all 15 tasks) are in the [Day 7 baselines](https://github.com/rajat1872/regress/blob/main/regress/baselines/results/RESULTS.md).
+([RESULTS.md](outputs/RESULTS.md)). Model numbers on all 72 tasks (Nemotron 3.5 Super VL pass@1 0.87, pass^4 0.68; Lightning pass@1
+0.40, pass^4 0.14) are in the [72-task baselines](https://github.com/rajat1872/regress/blob/main/regress/baselines/results/RESULTS_72_TASKS.md).
 
 ## Install and check it
 
@@ -63,7 +63,7 @@ vf-validate regress --runtime.type docker -c 2
 - **gold:** apply the task's oracle fix, grade it, expect 1.0
 - **noop:** grade the untouched workspace, expect 0.0
 
-Real output, all 15 tasks, `-c 2` (two at a time):
+Real output from Day 8, when the set had 15 tasks, `-c 2` (two at a time):
 
 ```
 idx=0  valid=True reason=valid (48.1s)
@@ -90,42 +90,12 @@ To run a model on it: `vf-run regress -n 1 -r 1 --model <model>` (needs a model 
 
 From this repo to a trainer. The Hub push is drafted in [PUBLISHING.md](PUBLISHING.md) and has not been run.
 
-```mermaid
-flowchart LR
-    repo["This repo: environments/regress/<br/>package regress-env 0.1.0<br/>needs verifiers >= 0.5.1<br/>needs regress @ 55fad3f"]
-    hub["Environments Hub<br/>owner/regress-env 0.1.0<br/>(not pushed yet)"]
-    gh["GitHub<br/>regress at commit 55fad3f"]
-    box["Your machine or trainer<br/>regress_env: the module<br/>verifiers: the library<br/>regress: 72 tasks + grader"]
-    tools["vf-validate, vf-run, prime-rl"]
-
-    repo -- "prime env push (builds a wheel)" --> hub
-    hub -- "prime env install" --> box
-    gh -- "pip fetches the pinned commit" --> box
-    tools -- "import regress_env, read __all__" --> box
-```
+![prime env push builds the regress-env wheel and uploads it to the Hub; prime env install fetches it, and pip fetches verifiers and regress at the pinned commit; vf-validate, vf-run and prime-rl import regress_env](diagrams/install-path.svg)
 
 One rollout. The hidden tests are written only into a fresh scoring container after the agent
 stops, so the agent never shares a container with them.
 
-```mermaid
-sequenceDiagram
-    participant E as Evaluator (verifiers + regress_env)
-    participant A as Agent container (golang:1.26, /workspace)
-    participant H as Harness + model
-    participant S as Scoring container (fresh)
-    E->>A: Task.setup writes the visible workspace
-    loop every turn
-        H->>A: command: read, edit, go test
-        A->>H: output
-    end
-    A->>S: agent stops: only /workspace is copied
-    S->>E: pull_workspace: files up to 1 MB
-    Note over E: prepare_graded_copy: restore protected files,<br/>drop added tests, hack scan, add the hidden tests
-    E->>S: write .graded/ with the hidden tests
-    Note over S: go test -json, offline, with a time limit
-    S->>E: pass or fail for each test name
-    Note over E: decide_outcome: reward 1.0 or 0.0<br/>(an infra failure raises SandboxError: retried, not 0)
-```
+![One regress rollout: the evaluator writes the visible workspace into the agent container, the harness and model work there for many turns, only /workspace is copied to a fresh scoring container, the evaluator adds the hidden tests and writes them there, go test runs, and the evaluator turns the results into a reward](diagrams/one-rollout.svg)
 
 ## One grader, two places to run `go test`
 

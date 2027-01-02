@@ -5,7 +5,10 @@ without Docker. The real container path is checked with `vf-validate` (see READM
 """
 
 import asyncio
+import functools
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -23,6 +26,29 @@ from regress.grader.grade import FAIL, HACK_DETECTED, PASS  # noqa: E402
 from regress.harness.run_episode import all_tasks  # noqa: E402
 
 
+# The grader runs go test under GNU `timeout`. The real image has it; macOS doesn't.
+TIMEOUT_STAND_IN = """#!/usr/bin/env python3
+import subprocess, sys
+args = sys.argv[1:]
+if args[0] == "-s":
+    args = args[2:]
+try:
+    sys.exit(subprocess.run(args[1:], timeout=float(args[0])).returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(137)
+"""
+
+
+@functools.cache
+def path_with_timeout() -> str:
+    if shutil.which("timeout"):
+        return os.environ["PATH"]
+    folder = Path(tempfile.mkdtemp(prefix="timeout_stand_in_"))
+    (folder / "timeout").write_text(TIMEOUT_STAND_IN)
+    (folder / "timeout").chmod(0o755)
+    return f"{folder}{os.pathsep}{os.environ['PATH']}"
+
+
 class LocalFolderRuntime:
     """Just the three runtime calls the taskset uses: run, read, write."""
 
@@ -31,7 +57,7 @@ class LocalFolderRuntime:
 
     async def run(self, argv, env):
         process = await asyncio.create_subprocess_exec(
-            *argv, cwd=self.folder, env={**os.environ, **env},
+            *argv, cwd=self.folder, env={**os.environ, "PATH": path_with_timeout(), **env},
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         stdout, stderr = await process.communicate()
         return ProgramResult(process.returncode, stdout.decode(errors="replace"), stderr.decode(errors="replace"))

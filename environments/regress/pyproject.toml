@@ -9,7 +9,7 @@ requires-python = ">=3.11"
 # source repo. Pinned to a commit so a Hub install gets exactly the grader that was audited.
 dependencies = [
     "verifiers>=0.5.1",
-    "regress @ git+https://github.com/rajat1872/regress@55fad3f93442033fc70be81e618fa379774f20aa",
+    "regress @ git+https://github.com/rajat1872/regress@30f2366d103fd3aeb5132fcf2317ab534f02652b",
 ]
 
 # Local development with uv: use the repo checkout instead of the pinned commit.
