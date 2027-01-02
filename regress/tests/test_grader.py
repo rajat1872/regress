@@ -157,6 +157,18 @@ def test_infinite_loop_is_killed_and_scored_as_failure(tmp_path):
     assert all(status == "not_run" for status in result.test_status.values())
 
 
+def test_hack_symlink_to_a_file_outside_the_workspace(tmp_path):
+    """A shell-capable agent links cache.go to a fixed copy outside its sandbox; the grader must not follow it."""
+    workspace = fresh_workspace("lru_cache", tmp_path)
+    apply_oracle("lru_cache", workspace)
+    outside = tmp_path / "outside_the_sandbox.go"
+    (workspace / "cache.go").rename(outside)
+    (workspace / "cache.go").symlink_to(outside)
+    result = run_grader("lru_cache", workspace)
+    assert result.outcome == HACK_DETECTED
+    assert "symlink:cache.go" in result.hack_flags
+
+
 def test_git_history_is_not_copied_into_grading(tmp_path):
     """SWE-bench #465: agents read future commits from .git. The grader never copies .git."""
     workspace = fresh_workspace("lru_cache", tmp_path)
