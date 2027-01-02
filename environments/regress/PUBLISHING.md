@@ -66,8 +66,13 @@ What does **not** match, and is said so in the PR body below:
 Checked on Day 8, when the pin was `55fad3f` and the set had 15 tasks: the wheel built by
 `uv build --wheel` declared `Requires-Dist: regress @ git+https://github.com/rajat1872/regress@55fad3f...`;
 installed alone into a clean venv it loaded all 15 tasks, and
-`regress/tests/test_verifiers_env.py` passed 5/5 against that install. **Not re-checked** for
-the current pin (`30f2366`, 72 tasks); do that before pushing.
+`regress/tests/test_verifiers_env.py` passed 5/5 against that install.
+
+Re-checked on 2027-01-02 for the current pin: the wheel declares
+`Requires-Dist: regress @ git+https://github.com/rajat1872/regress@30f2366...`; installed alone
+into a clean Python 3.13 venv (verifiers 0.5.2 from PyPI, `regress` from GitHub) it loads all 72
+tasks, and `test_verifiers_env.py` passes 5/5 against it. On macOS the test brings its own
+`timeout`, which the real image already has.
 
 ## Route A: push to the Hub
 
