@@ -153,7 +153,7 @@ false negatives on correct fixes. What to do about it:
 
 - size grading concurrency to the cores you have (here, 2 at a time)
 - watch the timeout rate per task (Day 4): a jump across *all* tasks at once means infra, not the policy
-- a later fix could time the compile and the test run separately, so a slow build counts as infra and only a slow test counts against the agent
+- time the compile and the test run separately, so a slow build counts as infra and only a slow test counts against the agent: done, see the [sandbox notes](../../regress/README.md#sandbox-day-4)
 
 ## pass@k and pass^k
 

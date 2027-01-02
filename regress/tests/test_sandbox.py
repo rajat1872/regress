@@ -9,6 +9,7 @@ Needs a running Docker daemon and the Go image; skipped otherwise.
 
 from __future__ import annotations
 
+import importlib
 import shutil
 import subprocess
 import uuid
@@ -25,6 +26,8 @@ from regress.harness.env import BugfixEnv
 from regress.harness.policies import format_turn
 from regress.harness.tools import WorkspaceTools
 
+# The package re-exports the function grade, which hides the module of the same name.
+grade_module = importlib.import_module("regress.grader.grade")
 LRU_TASK = Path(__file__).resolve().parent.parent / "tasks" / "lru_cache"
 HIDDEN_TEST_FILE = LRU_TASK / "hidden" / "cache_hidden_test.go"
 HIDDEN_TEST_MARKER = "TestHiddenGetRefreshesRecency"  # a name that only exists in the hidden file
@@ -218,3 +221,39 @@ def test_an_episode_container_that_cannot_start_is_an_infra_error(tmp_path, monk
         tools.close()
     assert observation.startswith("could not run tests: could not start the episode container"), observation
     assert tools.container.name is None
+
+
+@needs_docker
+def test_a_process_the_agent_leaves_running_is_killed_after_each_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("REGRESS_SANDBOX", "docker")
+    # The test returns at once but leaves a shell burning CPU; with a kept container it would run all episode.
+    workspace = make_module(tmp_path, imports='\t"os/exec"\n\t"testing"',
+                            test_body='\texec.Command("sh", "-c", "while :; do :; done").Start()')
+    tools = WorkspaceTools(workspace, tmp_path / "build")
+    try:
+        assert "1/1 visible tests passed" in tools.run_visible_tests()
+        name = tools.container.name
+        left = subprocess.run(["docker", "exec", name, "ps", "-eo", "comm", "--no-headers"],
+                              capture_output=True, text=True).stdout.split()
+        assert "sh" not in left, left  # only the idle process (docker-init, sleep) is left
+        assert "1/1 visible tests passed" in tools.run_visible_tests()
+        assert tools.container.name == name
+    finally:
+        tools.close()
+
+
+@needs_docker
+def test_a_fork_bomb_during_grading_is_contained_and_not_infra(tmp_path, shared_cache):
+    module_dir = make_module(tmp_path, imports='\t"os/exec"\n\t"testing"\n\t"time"', test_body=(
+        '\texec.Command("sh", "-c", ":(){ :|:& };:").Start()\n'   # the classic fork bomb
+        "\ttime.Sleep(3 * time.Second)"))
+    run = run_go_tests_in_container(module_dir, shared_cache, timeout_seconds=60)
+    assert run.infra_error == "", run.infra_error  # --pids-limit holds it; whatever happens is the agent's result
+
+
+@needs_docker
+def test_a_build_that_runs_out_of_its_own_budget_is_infra(tmp_path, monkeypatch):
+    monkeypatch.setattr(grade_module, "BUILD_TIMEOUT_SECONDS", 1)  # a cold build cache takes longer
+    module_dir = make_module(tmp_path, imports='\t"testing"', test_body="")
+    run = run_go_tests_in_container(module_dir, tmp_path / "cold_cache", timeout_seconds=60)
+    assert "build took longer than 1s" in run.infra_error

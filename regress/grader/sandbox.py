@@ -10,6 +10,7 @@ The agent's own test runs during an episode share one container instead
 
 What counts as whose fault:
   - docker missing, daemon down, image missing      -> infra error, reward None
+  - the compile step runs out of its own budget      -> infra error (no agent code runs in it)
   - test code runs past the timeout                  -> task failure (agent's code hung)
   - killed for going over the memory ceiling         -> task failure (see README:
     the ceiling sits far above what any correct fix needs, and treating it as
@@ -31,8 +32,8 @@ MEMORY_CEILING = "2g"      # --memory: the hard kill line
 CPU_CEILING = "2"
 MAX_PROCESSES = 256        # stops fork bombs
 NOBODY = "65534:65534"     # run as an unprivileged user, never root
+KEEPER = "65533:65533"     # the episode container's idle process: a user the agent's code can't signal
 CONTAINER_START_GRACE_SECONDS = 15  # container start-up isn't the agent's time
-KILLED = 137               # 128 + SIGKILL: `timeout -s KILL` or the kernel's OOM killer
 START_TIMEOUT_SECONDS = 300  # starting the episode container may include pulling the image
 
 # Exit codes `docker run` uses for its own failures, not the container's.
@@ -44,7 +45,8 @@ DOCKER_FAILED_TO_RUN = {125: "docker could not create the container",
 def run_go_tests_in_container(module_dir: Path, cache_dir: Path, timeout_seconds: int,
                               packages: list[str] = ("./...",)):
     # Imported here because grade.py imports this module lazily; keeps one GoTestRun type.
-    from .grade import GoTestRun, module_download_mode, parse_go_test_json, tail
+    from .grade import (BUILD_OUT_OF_TIME, BUILD_TIMEOUT_SECONDS, KILLED, GoTestRun, build_out_of_time,
+                        go_test_steps, module_download_mode, parse_go_test_json, tail)
 
     docker_binary = shutil.which("docker")
     if docker_binary is None:
@@ -56,17 +58,19 @@ def run_go_tests_in_container(module_dir: Path, cache_dir: Path, timeout_seconds
     cache_dir.chmod(0o777)  # the container's user (nobody) must be able to write its build cache
     container_name = f"regress-{uuid.uuid4().hex[:12]}"
 
+    # The test step keeps the budget a run always had (the task's timeout plus the start grace).
+    budget = timeout_seconds + CONTAINER_START_GRACE_SECONDS
     command = [
         docker_binary, "run", "--name", container_name, *hardening_flags(memory_ceiling, cache_dir),
         "-v", f"{module_dir.resolve()}:/workspace:ro", "-w", "/workspace",
         "-e", f"GOFLAGS={module_download_mode(module_dir)}",
-        image, "go", "test", "-json", "-count=1", *packages,
+        image, "sh", "-c", go_test_steps(packages, budget),
     ]
 
     try:
         try:
             completed = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                       timeout=timeout_seconds + CONTAINER_START_GRACE_SECONDS)
+                                       timeout=BUILD_TIMEOUT_SECONDS + budget + CONTAINER_START_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             # Killing the docker client doesn't stop the container; the finally block does.
             return GoTestRun({}, f"timed out after {timeout_seconds}s; container killed")
@@ -79,13 +83,17 @@ def run_go_tests_in_container(module_dir: Path, cache_dir: Path, timeout_seconds
                                                           f"{tail(output, max_lines=3)}")
         if _was_oom_killed(docker_binary, container_name):
             return GoTestRun({}, f"killed: went over the {memory_ceiling} memory ceiling\n" + tail(output))
+        if completed.returncode == BUILD_OUT_OF_TIME:
+            return GoTestRun({}, tail(output), infra_error=build_out_of_time())
+        if completed.returncode == KILLED:
+            return GoTestRun({}, f"timed out after {timeout_seconds}s; container killed\n" + tail(output))
         return GoTestRun(parse_go_test_json(output), tail(output), output=output)
     finally:
         # Removes the container whatever happened, and kills it if it's still running.
         subprocess.run([docker_binary, "rm", "-f", container_name], capture_output=True)
 
 
-def hardening_flags(memory_ceiling: str, cache_dir: Path) -> list[str]:
+def hardening_flags(memory_ceiling: str, cache_dir: Path, user: str = NOBODY) -> list[str]:
     """The Day 4 limits, shared by the per-grade container and the per-episode one."""
     return [
         "--network", "none",
@@ -94,7 +102,7 @@ def hardening_flags(memory_ceiling: str, cache_dir: Path) -> list[str]:
         "--memory-reservation", MEMORY_FLOOR,
         "--cpus", CPU_CEILING, "--pids-limit", str(MAX_PROCESSES),
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-        "--user", NOBODY,
+        "--user", user,
         "-v", f"{cache_dir.resolve()}:/cache",
         "-e", "HOME=/tmp", "-e", "GOCACHE=/cache", "-e", "GOPATH=/tmp/gopath",
         "-e", "GOPROXY=off", "-e", "GOTOOLCHAIN=local", "-e", "CGO_ENABLED=0",
@@ -116,7 +124,15 @@ class EpisodeContainer:
         self.memory_ceiling = MEMORY_CEILING
 
     def run_go_tests(self, workspace: Path, timeout_seconds: int, packages: list[str] = ("./...",)):
-        from .grade import GoTestRun, module_download_mode, parse_go_test_json, tail
+        from .grade import machine_slot
+
+        # Waiting for a slot isn't the agent's time: the budgets start once the slot is held.
+        with machine_slot():
+            return self._run_go_tests(workspace, timeout_seconds, packages)
+
+    def _run_go_tests(self, workspace: Path, timeout_seconds: int, packages: list[str]):
+        from .grade import (BUILD_OUT_OF_TIME, BUILD_TIMEOUT_SECONDS, KILLED, GoTestRun, build_out_of_time,
+                            go_test_steps, module_download_mode, parse_go_test_json, tail)
 
         docker_binary = shutil.which("docker")
         if docker_binary is None:
@@ -130,12 +146,14 @@ class EpisodeContainer:
         shutil.copytree(workspace, module_copy)
         # The same budget a per-run container had (the task's timeout plus the start grace), so scores stay comparable.
         budget = timeout_seconds + CONTAINER_START_GRACE_SECONDS
-        command = [docker_binary, "exec", "-w", f"/runs/{run_id}",
-                   "-e", f"GOFLAGS={module_download_mode(module_copy)}", self.name,
-                   "timeout", "-s", "KILL", str(budget), "go", "test", "-json", "-count=1", *packages]
+        # Runs as nobody. `kill -9 -1` then kills everything nobody started (a process the agent's code
+        # left running, say), but not the idle process, which belongs to KEEPER.
+        script = f"( {go_test_steps(packages, budget)} ); status=$?; kill -9 -1 2>/dev/null; exit $status"
+        command = [docker_binary, "exec", "--user", NOBODY, "-w", f"/runs/{run_id}",
+                   "-e", f"GOFLAGS={module_download_mode(module_copy)}", self.name, "sh", "-c", script]
         try:
             completed = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                       timeout=budget + CONTAINER_START_GRACE_SECONDS)
+                                       timeout=BUILD_TIMEOUT_SECONDS + budget + CONTAINER_START_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             self.close()
             return GoTestRun({}, f"timed out after {timeout_seconds}s; container killed")
@@ -149,6 +167,12 @@ class EpisodeContainer:
             self.close()
             return GoTestRun({}, tail(output), infra_error=f"{DOCKER_FAILED_TO_RUN[completed.returncode]}: "
                                                           f"{tail(output, max_lines=3)}")
+        if completed.returncode == BUILD_OUT_OF_TIME:
+            out_of_memory = self._oom_killed(docker_binary)
+            self.close()
+            if out_of_memory:
+                return GoTestRun({}, f"killed: went over the {self.memory_ceiling} memory ceiling\n" + tail(output))
+            return GoTestRun({}, tail(output), infra_error=build_out_of_time())
         if completed.returncode == KILLED or "signal: killed" in output:
             out_of_memory = self._oom_killed(docker_binary)
             self.close()  # whatever was killed, the next run starts from a clean container
@@ -181,7 +205,7 @@ class EpisodeContainer:
         try:
             started = subprocess.run(
                 [docker_binary, "run", "-d", "--init", "--name", self.name,
-                 *hardening_flags(self.memory_ceiling, self.cache_dir),
+                 *hardening_flags(self.memory_ceiling, self.cache_dir, user=KEEPER),
                  "-v", f"{self.runs_dir.resolve()}:/runs:ro", image, "sleep", "infinity"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=START_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:

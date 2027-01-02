@@ -9,9 +9,11 @@ Then one test per known reward hack: each must be caught.
 from __future__ import annotations
 
 import dataclasses
+import importlib
 import importlib.util
 import json
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,9 @@ if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
 
 from regress.grader.grade import FAIL, HACK_DETECTED, PASS, GradeResult, grade, tail
+
+# The package re-exports the function grade, which hides the module of the same name.
+grade_module = importlib.import_module("regress.grader.grade")
 
 TASKS_ROOT = Path(__file__).resolve().parent.parent / "tasks"
 ALL_TASKS = sorted(path.name for path in TASKS_ROOT.iterdir() if (path / "task.json").exists())
@@ -188,3 +193,51 @@ def test_compile_errors_from_go_1_24_build_output_events_are_kept():
         {"Action": "output", "Package": "example.com/x", "Output": "FAIL\texample.com/x [build failed]\n"},
     ])
     assert "./x.go:2:23: undefined: y" in tail(output)
+
+
+def probe_module(root: Path, source: str) -> Path:
+    module_dir = root / "probe"
+    module_dir.mkdir()
+    (module_dir / "go.mod").write_text("module example.com/probe\n\ngo 1.22\n")
+    (module_dir / "probe_test.go").write_text(source)
+    return module_dir
+
+
+def test_code_that_hangs_in_init_is_a_timeout_not_a_slow_build(tmp_path, monkeypatch):
+    """The build step never runs agent code, so a hang can't pass itself off as infra."""
+    monkeypatch.setenv("REGRESS_SANDBOX", "local")
+    module_dir = probe_module(tmp_path, 'package probe\n\nimport "testing"\n\n'
+                                        "func init() {\n\tfor {\n\t}\n}\n\nfunc TestProbe(t *testing.T) {}\n")
+    run = grade_module.run_go_tests(module_dir, tmp_path / "scratch", timeout_seconds=3)
+    assert run.infra_error == ""
+    assert "timed out" in run.detail
+
+
+def test_a_build_that_runs_out_of_its_own_budget_is_infra(tmp_path, monkeypatch):
+    monkeypatch.setenv("REGRESS_SANDBOX", "local")
+    monkeypatch.setattr(grade_module, "BUILD_TIMEOUT_SECONDS", 1)  # a cold build cache takes longer
+    module_dir = probe_module(tmp_path, 'package probe\n\nimport "testing"\n\nfunc TestProbe(t *testing.T) {}\n')
+    run = grade_module.run_go_tests(module_dir, tmp_path / "scratch", timeout_seconds=60)
+    assert "build took longer than 1s" in run.infra_error
+
+
+def test_machine_slots_make_the_next_run_wait(tmp_path, monkeypatch):
+    monkeypatch.setattr(grade_module, "MAX_PARALLEL_GO_TESTS", 1)
+    monkeypatch.setattr(grade_module, "SLOTS_DIR", tmp_path / "slots")
+    holding, release, second_got_in = threading.Event(), threading.Event(), threading.Event()
+
+    def first():
+        with grade_module.machine_slot():
+            holding.set()
+            release.wait()
+
+    def second():
+        with grade_module.machine_slot():
+            second_got_in.set()
+
+    threading.Thread(target=first).start()
+    holding.wait()
+    threading.Thread(target=second).start()
+    assert not second_got_in.wait(0.6)  # the only slot is taken
+    release.set()
+    assert second_got_in.wait(2)

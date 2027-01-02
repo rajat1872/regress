@@ -25,10 +25,13 @@ import verifiers.v1 as vf
 
 from regress.factory.build_tasks import load_oracle
 from regress.grader.grade import (
+    BUILD_OUT_OF_TIME,
     PASS,
     GoTestRun,
     GradeResult,
+    build_out_of_time,
     decide_outcome,
+    go_test_steps,
     load_task,
     parse_go_test_json,
     prepare_graded_copy,
@@ -172,12 +175,15 @@ async def pull_workspace(runtime: vf.Runtime, destination: Path) -> list[str]:
 
 async def run_go_tests_in_runtime(runtime: vf.Runtime, timeout_seconds: int) -> GoTestRun:
     # Same offline settings as the local and Docker runners; caches live next to the module.
+    # Compile first on its own budget, then the tests on the task's (see go_test_steps).
     script = (
         f'cd {GRADED_DIR} && export HOME="$PWD/.home" GOCACHE="$PWD/.gocache" GOPATH="$PWD/.gopath" '
-        f'&& exec timeout -s KILL {int(timeout_seconds)} go test -json -count=1 ./...'
+        f'&& {go_test_steps(["./..."], int(timeout_seconds))}'
     )
     environment = {"GOPROXY": "off", "GOFLAGS": "-mod=mod", "GOTOOLCHAIN": "local", "CGO_ENABLED": "0"}
     result = await runtime.run(["sh", "-c", script], environment)
+    if result.exit_code == BUILD_OUT_OF_TIME:
+        return GoTestRun({}, "", infra_error=build_out_of_time())
     if result.exit_code == COMMAND_NOT_FOUND:
         return GoTestRun({}, "", infra_error=f"go or timeout missing in the sandbox: {shlex.quote(result.stderr.strip()[-200:])}")
     if result.exit_code in TIMED_OUT_OR_KILLED:

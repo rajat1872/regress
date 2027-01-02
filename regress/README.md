@@ -218,12 +218,29 @@ docker run --network none --read-only --tmpfs /tmp \
 | `--memory 2g` (ceiling) vs `--memory-reservation 512m` (floor) | see below |
 | `docker rm -f` in a `finally` | a timed-out run leaving a container spinning (killing the `docker` client doesn't stop the container) |
 
+**Grey-zone guards.** A timeout can be the agent's loop or an overloaded machine, so:
+
+- **The compile gets its own budget.** Every run is two steps. Step 1 is
+  `go test -exec true`: it compiles everything but runs `true` in place of each test binary,
+  so none of the agent's code runs, not even `init()`. Step 1 has its own 300 s budget, and
+  running out of it is an infra error (reward None). Step 2 runs the tests with the task's
+  budget, the only time that counts against the agent. So a slow build under load no longer
+  turns a correct fix into a 0, and a hang in the agent's code can't pass itself off as infra.
+  The extra step costs about 0.03 s with a warm build cache.
+- **At most one run per 2 CPUs at a time, across every process** (`machine_slot` in
+  [`grader/grade.py`](grader/grade.py), lock files in the temp folder). Waiting for a slot
+  isn't counted against any budget.
+- **Fork bombs** hit `--pids-limit 256` and end as the agent's own result, never infra.
+
 **One container per episode for the agent's runs.** Starting a container cost about 0.4 s of
 each `run_visible_tests` call, so an episode now keeps one (`EpisodeContainer` in
 [`grader/sandbox.py`](grader/sandbox.py)): it starts on the first run with the same flags plus
 `--init`, mounts only a folder of per-run copies read-only at `/runs`, and each run is a
 `docker exec ... timeout -s KILL <timeout + 15> go test`. A run that times out or hits the memory
 ceiling gets its container removed, so the next run starts clean; closing the episode removes it.
+Each run ends with `kill -9 -1` as `nobody`, which kills anything the agent's code left running (a
+shell burning CPU, say); the container's idle process belongs to another user (65533), so it
+survives.
 On `lru_cache` a visible-test run went from a median 0.96 s to 0.39 s. Grading and the factory's
 checks still get a fresh container every time, so the hidden tests never enter a container the
 agent's code ran in.
