@@ -51,7 +51,8 @@ What does **not** match, and is said so in the PR body below:
 ## Changes made for publishing
 
 - `pyproject.toml`: `tags`, `license`; `regress` is now a git dependency pinned to
-  commit `55fad3f` of this repo (the rename commit), so the wheel installs on its own
+  commit `30f2366` of this repo (`main` after the harness fixes: whole-file reads, visible
+  compile errors, the grader's symlink check; first pinned at `55fad3f`), so the wheel installs on its own
   (`allow-direct-references` lets hatchling build it). `[tool.uv.sources]` still points uv
   at the local checkout for development.
 - `README.md`: Overview / Datasets / Task / Quickstart / Environment arguments / Metrics /
@@ -62,10 +63,11 @@ What does **not** match, and is said so in the PR body below:
   not be used for this: the taskset needs a container runtime and Docker was not available
   on the Day 8 machine.
 
-Checked: the wheel built by `uv build --wheel` declares
-`Requires-Dist: regress @ git+https://github.com/rajat1872/regress@55fad3f...`;
-installed alone into a clean venv it loads all 15 tasks, and
-`regress/tests/test_verifiers_env.py` passes 5/5 against that install.
+Checked on Day 8, when the pin was `55fad3f` and the set had 15 tasks: the wheel built by
+`uv build --wheel` declared `Requires-Dist: regress @ git+https://github.com/rajat1872/regress@55fad3f...`;
+installed alone into a clean venv it loaded all 15 tasks, and
+`regress/tests/test_verifiers_env.py` passed 5/5 against that install. **Not re-checked** for
+the current pin (`30f2366`, 72 tasks); do that before pushing.
 
 ## Route A: push to the Hub
 
@@ -112,8 +114,8 @@ works in a container (`golang:1.26-bookworm`) with any verifiers harness. After 
 scoring runs in a fresh container that only gets `/workspace` back, so the hidden tests never
 exist where the agent can read them.
 
-- 15 tasks: 3 hand-written (`lru_cache`, `merge_intervals`, `token_bucket`) and 12 generated
-  from them by AST mutation. A mutant is kept only if it compiles, some test catches it and
+- 72 tasks: 3 hand-written (`lru_cache`, `merge_intervals`, `token_bucket`) and 69 generated
+  by AST mutation, from those 3 and from 8 open-source Go packages. A mutant is kept only if it compiles, some test catches it and
   it breaks no more than 60% of tests; then the real grader must pass the known fix and fail
   the untouched code.
 - One reward, `hidden_tests_pass`: 1.0 only if every required test passes by name and no hack
@@ -156,10 +158,11 @@ tell me and I will publish it with `prime env push` instead.
 
 **About `outputs/`.** It holds scripted rollouts, not a model run: 5 tasks × 3 rollouts for a
 policy that changes nothing (0/15 pass) and one that applies the known fix (15/15 pass).
-`vf-validate` in Docker (gold fix and untouched workspace for all 15 tasks) gave 15/15 valid,
-run against a local stand-in for `golang:1.26-bookworm` with Go 1.24.
-A real model run from the source repo's own harness: Nemotron 3.5 Super, 15 tasks × 4
-samples, pass@1 0.83, pass^4 0.47.
+`vf-validate` in Docker (gold fix and untouched workspace) gave 15/15 valid when the set had
+15 tasks, run against a local stand-in for `golang:1.26-bookworm` with Go 1.24; it has not been
+re-run on all 72. The source repo's own harness, in Docker, scores the known fix 72/72 and the
+untouched workspace 0/72. Model runs from that harness, 72 tasks × 4 tries: Nemotron 3.5 Super VL
+pass@1 0.87, pass^4 0.68; Nemotron 3.5 Lightning pass@1 0.40, pass^4 0.14.
 
 **Concurrency matters.** On a 2-core machine, validating all 15 tasks at once pushed
 `go test` past its 60 s limit and every gold fix scored 0. Limit sandbox concurrency to the
