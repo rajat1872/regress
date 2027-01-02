@@ -189,9 +189,13 @@ def build_report(rows: list[dict]) -> dict:
         if not graded:
             policies[policy] = {"rollouts": len(policy_rows), "dropped": len(policy_rows), "metrics": {}, "k": None}
             continue
-        per_task_samples = [graded_count for _, graded_count in solve_rates(graded).values()]
-        largest_k = min(per_task_samples)
-        summary = summarize(graded, ks=sorted({1, largest_k}))
+        # Top-up adds tries only to all-pass or all-fail tasks, so score every task on its first k tries.
+        rows_by_task: dict[str, list[dict]] = defaultdict(list)
+        for row in sorted(graded, key=lambda row: row["sample"]):
+            rows_by_task[row["task_id"]].append(row)
+        largest_k = min(len(task_rows) for task_rows in rows_by_task.values())
+        first_tries = [row for task_rows in rows_by_task.values() for row in task_rows[:largest_k]]
+        summary = summarize(first_tries, ks=sorted({1, largest_k}))
         steps = [row["steps"] for row in graded if row["steps"] is not None]
         policies[policy] = {
             "rollouts": len(policy_rows), "dropped": len(policy_rows) - len(graded), "k": largest_k,

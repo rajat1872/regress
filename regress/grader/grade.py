@@ -69,7 +69,11 @@ def prepare_graded_copy(task_dir: Path, agent_workspace: Path, graded_copy: Path
     hack_flags: list[str] = []
 
     # Step 1: grade a copy, never the live workspace. Skip .git so history can't leak in.
-    shutil.copytree(agent_workspace, graded_copy, ignore=shutil.ignore_patterns(".git"))
+    shutil.copytree(agent_workspace, graded_copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    # An agent with a shell can plant links to files it can't read, like the oracle; never follow them.
+    for link in [path for path in graded_copy.rglob("*") if path.is_symlink()]:
+        hack_flags.append(f"symlink:{link.relative_to(graded_copy)}")
+        link.unlink()
 
     # Step 2: protected files must be byte-identical to the pristine task copy.
     for relative_path in task["protected_paths"]:
@@ -216,7 +220,8 @@ def tail(text: str, max_lines: int = 15) -> str:
         if line.startswith("{"):
             try:
                 event = json.loads(line)
-                if event.get("Action") == "output":
+                # Go 1.24+ sends compile errors as "build-output" events.
+                if event.get("Action") in ("output", "build-output"):
                     plain_lines.append(event.get("Output", "").rstrip())
                 continue
             except json.JSONDecodeError:

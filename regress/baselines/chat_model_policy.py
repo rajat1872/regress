@@ -40,13 +40,14 @@ class ModelCallError(Exception):
 
 class ChatModelPolicy:
     def __init__(self, model: str, base_url: str, api_key: str, temperature: float = 1.0,
-                 max_output_tokens: int = 4096, timeout_seconds: float = 180.0,
+                 max_output_tokens: int = 16384, timeout_seconds: float = 180.0,
                  max_retries: int = 3, rate_limit_patience_seconds: float = 0.0, sleep=time.sleep):
         self.name = f"model:{model}"
         self.model = model
         self.endpoint = base_url.rstrip("/") + "/chat/completions"
         self.api_key = api_key
         self.temperature = temperature
+        # Rewriting the biggest task file (14 KB) whole takes ~5k tokens, plus any reasoning.
         self.max_output_tokens = max_output_tokens
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries

@@ -20,7 +20,7 @@ from regress.grader.grade import FAIL, HACK_DETECTED, PASS
 from regress.harness.env import ActionParseError, BugfixEnv, parse_action
 from regress.harness.policies import (NoOpPolicy, ReplayKnownFixPolicy, WanderingPolicy,
                                             format_turn, known_fix)
-from regress.harness.tools import MAX_FILES_PER_READ, MAX_OBSERVATION_CHARACTERS, ToolError, WorkspaceTools
+from regress.harness.tools import MAX_FILES_PER_READ, MAX_READ_CHARACTERS, ToolError, WorkspaceTools
 from regress.harness.trajectory import read_trajectory, run_episode
 
 TASKS_ROOT = Path(__file__).resolve().parent.parent / "tasks"
@@ -119,8 +119,14 @@ def test_one_step_can_read_two_files():
     assert not result.info["error"] and result.info["step"] == 1
 
 
+def test_a_14kb_source_file_is_read_whole(tools):
+    # The biggest generated-task file is 14 KB; a cut read made models rewrite it without its tail.
+    tools.write_file("big.go", "x" * 14_000)
+    assert tools.read_file("big.go") == "x" * 14_000
+
+
 def test_long_files_are_truncated_in_the_observation(tools):
-    tools.write_file("big.txt", "x" * (MAX_OBSERVATION_CHARACTERS + 500))
+    tools.write_file("big.txt", "x" * (MAX_READ_CHARACTERS + 500))
     observation = tools.read_file("big.txt")
     assert observation.endswith("[truncated, 500 more characters]")
 
